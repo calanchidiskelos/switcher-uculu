@@ -1,0 +1,81 @@
+# Switcher Uculu
+
+Switcher gestisce due dirette Twitch, una diretta Kick e il riquadro di Askell nel profilo Chrome **Ivan**. In modalità **Solo pannello**, le dirette lavorano in background. Il pannello locale resta aperto su [127.0.0.1:17841](http://127.0.0.1:17841/).
+
+Questa copia del 14 dicembre 2026 contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
+
+## Selezione delle dirette
+
+Ogni scheda Twitch segue questo ordine di priorità.
+
+1. Canali della propria lista.
+2. Campagne Twitch Gaming con stemmi da visione ancora da ottenere.
+3. Un canale libero dell’altra lista, rispettando la prima scelta dell’altra scheda.
+4. Una diretta casuale quando Discover è attivo.
+
+Solo nella ricerca casuale, entrambe le schede escludono per un’ora le dirette con errore Twitch #3 confermato a video fermo o con i tentativi di ricarica esauriti. Kick mantiene la sua categoria. I pulsanti per i cookie, le conferme sui contenuti, la modalità Askell e il controllo orario delle risorse sono descritti nella [guida operativa](GUIDA.md).
+
+## Ripristino su Ubuntu
+
+Usa un nuovo ambiente Ubuntu x86_64 con desktop grafico, Google Chrome, Git, curl, tar, xz e systemd utente. Il progetto è configurato per l’utente Ubuntu `uculu` e il profilo Chrome `Default` denominato `Ivan`. Se la VPS è ancora attiva, conserva le sue cartelle e le sue configurazioni. I comandi seguenti sono per una nuova installazione.
+
+Apri il terminale del desktop con l’utente normale. La configurazione di esempio ha liste vuote. Per conservare le tue liste, tieni una copia privata di `config.json` separata da Git e usala al posto del modello.
+
+```bash
+umask 077
+git clone https://github.com/calanchidiskelos/switcher-uculu.git ~/switcher-uculu
+cd ~/switcher-uculu
+cp -n config.example.json config.json
+bash setup.sh
+```
+
+Lo script scarica Node.js 24 per Linux, verifica l’impronta dell’archivio, installa Playwright Core dal file di blocco ed esegue i test prima di attivare i servizi. Apri **Switcher Uculu** dal menu applicazioni e scegli **2** per collegare Twitch e Kick. Accedi ai siti in Chrome e apri **Switcher Pannello**. Usa **Gestisci** per impostare le liste.
+
+Il controllo remoto di Chrome consente al programma di accedere anche alle altre schede, ai cookie e ai dati salvati del profilo. Autorizza solo il collegamento locale appena richiesto. Con `askell.auto` attivo il sito può inviare messaggi predefiniti nella chat Twitch di Askelll a nome dell’account collegato. Il modello vuoto lascia l’attivazione automatica disattivata.
+
+## n8n e Telegram
+
+Per ripristinare il monitor locale in una nuova installazione, esegui i comandi sotto nella cartella del progetto. Il pacchetto n8n è fissato alla versione 2.50.9 usata sulla VPS.
+
+```bash
+bash n8n-linux.sh install
+bash attiva-n8n.sh
+```
+
+Apri [n8n sulla VPS](http://localhost:5678/) e configura subito il proprietario. Il servizio importa [il monitor locale](n8n.json). Mantieni l’editor e il pannello accessibili solo dalla VPS.
+
+Per collegare il bot in un ambiente nuovo, verifica che non sia già in uso in un’altra istanza. Con Switcher e n8n avviati, sostituisci `EsempioBot` con il solo nome utente del bot e mantieni aperto lo stesso terminale.
+
+```bash
+cd ~/switcher-uculu/telegram
+N=../runtime/bin/node
+export SWITCHER_TELEGRAM_BOT=EsempioBot
+"$N" setup.mjs check
+"$N" crea-link.mjs
+```
+
+Apri il link privato solo nel tuo account Telegram e premi **Avvia**. Poi completa il collegamento.
+
+```bash
+"$N" setup.mjs link
+"$N" check-flow.mjs
+bash eventi.sh
+```
+
+Inserisci il token di BotFather soltanto nel campo nascosto sulla VPS. Il programma controlla l’identità del bot e la chat privata prima di importare la credenziale in n8n. Il primo ciclo crea la memoria degli avvisi. Aspetta almeno due controlli prima di verificare con `bash eventi.sh`. Le prove manuali non inviano messaggi.
+
+## Verifica dei sorgenti
+
+Con Node.js 24 disponibile, dalla cartella principale puoi eseguire i test offline e la simulazione. La simulazione richiede `config.json`.
+
+```bash
+node --test ./*.test.mjs ./telegram/*.test.mjs
+node app.mjs check
+node app.mjs once
+```
+
+## Dati da tenere separati
+
+`config.json` è la copia di lavoro modificata dal pannello. Sono esclusi da Git anche `.env`, `pair.txt`, `setup-state.json`, esportazioni con credenziali, chiavi SSH, dati del browser e copie locali di ripristino. Conserva gli eventuali backup dei dati di n8n in un archivio protetto e separato. Non importare lo stesso flusso più volte.
+
+Le attribuzioni dei progetti di origine sono in [LICENSE-twitch.txt](LICENSE-twitch.txt) e [LICENSE-kick.txt](LICENSE-kick.txt).

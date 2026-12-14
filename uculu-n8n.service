@@ -1,0 +1,22 @@
+[Unit]
+Description=n8n Community - automazioni locali
+After=network.target uculu-switcher.service
+StartLimitIntervalSec=300
+StartLimitBurst=4
+[Service]
+Type=simple
+UMask=0077
+WorkingDirectory=%h/switcher-uculu
+ExecStart=/usr/bin/bash %h/switcher-uculu/n8n-linux.sh start
+Restart=on-failure
+RestartSec=20
+TimeoutStopSec=45
+KillMode=mixed
+Nice=5
+MemoryHigh=1500M
+MemoryMax=3G
+CPUQuota=200%
+LogRateLimitIntervalSec=60
+LogRateLimitBurst=40
+[Install]
+WantedBy=default.target

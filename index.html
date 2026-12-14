@@ -1,0 +1,807 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="referrer" content="no-referrer">
+<title>Dirette · Switcher</title>
+<style>
+*{box-sizing:border-box}
+:root{--bg:#0d1014;--card:#161a20;--line:#2c323b;--fg:#f3f5f8;--soft:#aab5c4;--mint:#74e9c3;--warn:#ffd28a;--red:#ffa39c}
+body{margin:0;background:var(--bg);color:var(--fg);font:1rem/1.5 "Segoe UI",system-ui,sans-serif}
+h1,h2,h3,p,ul,ol{margin:0}
+ul,ol{list-style:none;padding:0}
+header{border-bottom:1px solid var(--line);background:#10141a}
+.wrap{width:min(1160px,91vw);margin-inline:auto}
+.bar,.brand,.pill,.row,.links,.subhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.bar,.row,.subhead{justify-content:space-between}
+.bar{min-height:74px;padding:14px 0}
+.brand{font-size:1.28rem;font-weight:650;letter-spacing:-.04em}
+svg{display:block;color:var(--mint)}
+.pill{font-size:.84rem;font-weight:550;color:var(--soft);border:1px solid var(--line);padding:5px 12px;border-radius:20px;gap:8px}
+.pill:before{content:"";width:7px;height:7px;background:currentColor;border-radius:50%}
+.ok{color:var(--mint)}.warn{color:var(--warn)}.bad{color:var(--red)}
+.intro{padding:38px 0 24px;align-items:flex-end}
+h1{font-size:clamp(1.9rem,4vw,2.7rem);font-weight:620;letter-spacing:-.05em;line-height:1.18}
+#mode{margin-top:7px}
+.muted,footer{font-size:.91rem;color:var(--soft)}
+#summary{display:flex;gap:24px}
+#summary li{font-size:.83rem;color:var(--soft)}
+#summary strong{font-size:1.65rem;display:block;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums;color:var(--fg)}
+#summary .bad strong{color:var(--red)}
+#alert{margin-bottom:20px;border:1px solid #735835;border-radius:10px;background:#282016;color:var(--warn);padding:13px 18px}
+#onboard{background:#172231;border:1px solid #35536b;border-radius:14px;padding:17px 20px;margin-bottom:20px;overflow-wrap:anywhere}
+#onboard h2{font-size:1.07rem;letter-spacing:-.02em}
+#onboard p{font-size:.89rem;margin-top:5px}
+#session{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:14px}
+#session-copy{flex:1 1 540px;min-width:0}
+#session-copy .row{justify-content:flex-start}
+#session-actions{display:grid;gap:9px;width:min(100%,290px)}
+#view-choice{margin:0;padding:3px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;min-width:0;background:#0e1722;border-radius:11px;border:1px solid #3b5064}
+#view-choice label{display:flex;align-items:center;justify-content:center;gap:6px;min-height:36px;border-radius:8px;font-size:.81rem;font-weight:600;line-height:1.2;padding:6px;color:#cad4e1;cursor:pointer}
+#view-choice label:has(:checked){background:#21453f;color:#a6f6dd}
+#view-choice label:has(:focus-visible){outline:2px solid var(--mint);outline-offset:1px}
+#view-choice input{margin:0;accent-color:var(--mint);cursor:inherit}
+#view-choice:disabled label{cursor:default}
+#view-choice:disabled label:has(:not(:checked)){opacity:.55}
+#panel-help{color:#d2deed}
+#panel-help strong{font-weight:600}
+@media(max-width:935px){#session-actions{width:100%;display:flex;flex-wrap:wrap}#view-choice{flex:1 1 275px}#session-actions button{flex:1 1 205px}}
+#browser-state{font-size:.84rem;font-weight:600}
+#stop-session{background:#35252a;border-color:#805158;color:#ffc1b8}
+#stop-session:enabled:hover{background:#503137}
+@media(max-width:540px){#session button{width:100%}#onboard{padding:15px}}
+#cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:16px}
+@media(min-width:660px){#cards.four{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(min-width:1160px){#cards.four{grid-template-columns:repeat(4,minmax(0,1fr))}}
+article{background:var(--card);border-radius:16px;border:1px solid var(--line);padding:22px;display:flex;flex-direction:column;min-width:0;gap:16px;overflow-wrap:anywhere}
+article.problem{border-color:#744243}
+article h2{font-size:1.02rem;letter-spacing:-.015em;font-weight:600;min-width:0}
+.platform{font-size:.78rem;font-weight:650;border-radius:6px;padding:3px 9px;white-space:nowrap}
+.twitch{background:#302347;color:#d4b8ff}
+.kick{background:#183a27;color:#94ef97}
+.askell{background:#412f12;color:#ffd578}
+article.askell-card:not(.problem){border-color:#5e4928;background:linear-gradient(148deg,#221f19,var(--card) 55%)}
+.askell-card .target a:after,.askell-card .target a:hover,.askell-card .target a:focus-visible{color:#ffd578}
+.label{text-transform:uppercase;letter-spacing:.11em;font-size:.695rem;font-weight:650;color:var(--soft)}
+.target{font-size:1.45rem;font-weight:600;letter-spacing:-.035em;margin:4px 0;line-height:1.3}
+a{color:inherit;text-decoration:underline;text-decoration-color:#596274;text-underline-offset:4px}
+a:hover,a:focus-visible{color:var(--mint);text-decoration-color:var(--mint)}
+a:focus-visible{outline:2px solid currentColor;outline-offset:3px;border-radius:4px}
+.target a:after{content:" ↗";display:inline-block;margin-left:7px;color:var(--mint);font-size:.9em}
+.state{font-size:.93rem}
+.playback{margin-top:5px;font-size:.81rem;color:#c1cedd;font-variant-numeric:tabular-nums}
+.playback time{color:var(--soft)}
+.error{font-size:.91rem;padding:10px 12px;background:#351f24;border-radius:8px}
+.links{gap:7px;margin-top:8px}
+.links li{background:#222934;padding:3px 9px;border-radius:6px;font-size:.86rem}
+.links a{text-decoration:none}
+.time{margin-top:auto;border-top:1px solid var(--line);padding-top:14px;font-size:.82rem}
+time{font-variant-numeric:tabular-nums}
+#gaming{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 24px;padding:17px 20px;margin-top:16px;border:1px solid #443755;border-radius:14px;background:linear-gradient(115deg,#231d30,var(--card) 65%);overflow-wrap:anywhere}
+#gaming h2{color:#ddc8ff;font-size:1rem;font-weight:650;letter-spacing:-.015em}
+#gaming .muted,#gaming .warn{font-size:.84rem;margin-top:3px}
+#gaming-message{font-size:.92rem;margin-top:6px}
+#gaming-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;text-align:center}
+#gaming-counts li{display:flex;flex-direction:column;gap:2px;color:var(--soft);font-size:.81rem}
+#gaming-counts strong{font-size:1.32rem;line-height:1.15;color:var(--fg);font-weight:620;font-variant-numeric:tabular-nums}
+#gaming-counts li:last-child strong{color:#d4b8ff}
+#gaming-detail{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px 18px;font-size:.9rem;grid-column:1/-1;border-top:1px solid #3a3347;padding-top:12px}
+#gaming-detail p{flex:1 1 270px;min-width:0}
+#gaming-progress{display:flex;align-items:center;gap:9px;min-width:0;max-width:100%;font-variant-numeric:tabular-nums}
+#gaming-progress progress{width:min(190px,42vw);accent-color:#c49fff;height:10px}
+@media(max-width:760px){#gaming{grid-template-columns:minmax(0,1fr);padding:15px}#gaming-counts{gap:6px}#gaming-counts li{background:#ffffff08;padding:8px 3px;border-radius:9px}}
+#health{display:grid;grid-template-columns:1.55fr repeat(5,1fr);align-items:center;gap:12px;padding:17px 20px;margin-top:16px;background:var(--card);border-radius:14px;border:1px solid var(--line);overflow-wrap:anywhere}
+#health h2{font-size:.96rem;font-weight:600;letter-spacing:-.02em}
+#health .muted{font-size:.81rem}
+#health strong{display:block;font-weight:600;font-variant-numeric:tabular-nums;margin-top:1px}
+#health .metric{padding-left:16px;border-left:1px solid var(--line)}
+#health .warn{grid-column:1/-1;font-size:.86rem}
+@media(max-width:950px){#health{grid-template-columns:repeat(3,minmax(0,1fr))}#health .metric{padding-left:0;border-left:0}}
+@media(max-width:540px){#health{grid-template-columns:repeat(2,minmax(0,1fr));padding:15px}}
+.events{margin-top:36px}
+.events h2{font-size:1.25rem;font-weight:600;letter-spacing:-.025em}
+#log{background:var(--card);border-radius:14px;border:1px solid var(--line);padding:0 20px;margin-top:14px}
+#log li{display:grid;grid-template-columns:124px minmax(100px,18%) 1fr;align-items:baseline;gap:14px;padding:14px 0;overflow-wrap:anywhere;font-size:.92rem}
+#log li+li{border-top:1px solid var(--line)}
+#log time{font-size:.8rem;color:var(--soft)}
+#log strong{font-weight:600}
+#log .empty{display:block}
+footer{font-size:.82rem;padding:22px 0 34px}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit}
+button,.input{min-height:40px;border-radius:9px;border:1px solid #3b4654;background:#212933;padding:8px 14px;font-size:.9rem;font-weight:600;cursor:pointer}
+button:enabled:hover{background:#303c4c;border-color:#63738a}
+button:disabled{opacity:.42;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+button.primary{background:var(--mint);color:#082d25;border-color:transparent}
+button.primary:enabled:hover{background:#a2f6d8;border-color:transparent}
+button.manage{width:100%;margin-top:auto;color:var(--mint);background:#192d2c;border-color:#2b5149}
+button.manage:enabled:hover{background:#20403c;border-color:#3a7768}
+.manage+.time{margin-top:0}
+#notice{min-height:0;color:var(--mint);font-size:.92rem;overflow-wrap:anywhere}
+#notice:not(:empty){margin-bottom:18px}
+body:has(dialog[open]){overflow:hidden}
+dialog{color:inherit;background:var(--card);border-radius:18px;border:1px solid #3a434d;box-shadow:0 24px 80px #0009;padding:0;width:min(560px,96vw);max-width:96vw;max-height:94dvh;overflow:hidden}
+dialog[open]{display:flex;flex-direction:column}
+dialog::backdrop{background:#040709cb;backdrop-filter:blur(3px)}
+.editor-head,.editor-foot,#edit-body{padding:18px 22px}
+.editor-head{border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.editor-head h2{font-size:1.4rem;letter-spacing:-.03em}
+#editing-id{margin-top:3px;overflow-wrap:anywhere}
+#edit-body{overflow-y:auto;min-height:0}
+#edit-body fieldset{margin:0;padding:0;border:none;min-width:0}
+#edit-body h3,.choice{font-size:.98rem;font-weight:600}
+#edit-body .muted,dialog .warn,dialog .error{font-size:.85rem}
+#edit-body .muted{margin:4px 0 10px}
+#demo-note{margin-top:6px}
+.input{background:#0e1319;min-width:0;width:100%;font-size:1rem;font-weight:400;cursor:text;padding:8px 11px}
+.input::placeholder{color:#95a2b3}
+.add-line{display:flex;gap:8px}
+#queue{margin-top:12px;max-height:min(28dvh,230px);overflow-y:auto;overscroll-behavior:contain;scrollbar-color:#506175 #10151b;scrollbar-width:thin}
+#queue li{padding:5px 4px;display:grid;grid-template-columns:23px 1fr auto auto auto;align-items:center;gap:5px;font-size:.94rem;border-top:1px solid var(--line);overflow-wrap:anywhere}
+#queue li.empty{display:block;color:var(--soft);font-size:.88rem;padding:10px 0}
+.rank{font-size:.8rem;color:var(--soft);font-variant-numeric:tabular-nums}
+#queue button{display:grid;place-items:center;min-height:32px;min-width:34px;padding:3px;border-radius:7px;line-height:1;font-size:1.1rem}
+#queue button.remove{border-color:transparent;color:var(--red);background:transparent}
+#queue button.remove:hover{background:#47292d}
+.option{margin-top:15px;padding-top:14px;border-top:1px solid var(--line)}
+.choice{cursor:pointer;display:flex;align-items:center;gap:9px}
+.choice input{margin:0;width:18px;height:18px;accent-color:var(--mint);cursor:pointer}
+#category-box label{display:block;margin-bottom:6px;font-size:.86rem}
+.editor-foot{border-top:1px solid var(--line);padding-block:14px}
+.editor-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.editor-foot .error{margin-bottom:10px;overflow-wrap:anywhere;max-height:16dvh;overflow-y:auto}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:470px){.editor-head,.editor-foot,#edit-body{padding:12px 14px}#queue li{gap:3px}.editor-head h2{font-size:1.15rem}.editor-actions button,.add-line button{padding-inline:10px}}
+@media(max-width:630px){.intro{padding-top:24px;gap:18px}.bar{min-height:62px}#summary{gap:20px}article{padding:18px}#log li{grid-template-columns:1fr auto;gap:5px 10px}#log strong{grid-row:1;grid-column:1}#log time{grid-row:1;grid-column:2}#log span{grid-column:1/-1}.brand{font-size:1.1rem}}
+</style>
+</head>
+<body>
+<header><div class="wrap bar">
+  <div class="brand"><svg viewBox="0 0 34 34" width="32" height="32" aria-hidden="true"><rect width="34" height="34" rx="9" fill="currentColor"/><path d="M7 15v4m5-9v14m5-18v22m5-16v10m5-7v4" stroke="#0d2722" stroke-width="2.8" stroke-linecap="round"/></svg>Switcher</div>
+  <div id="connection" role="status" class="pill">Connessione in corso</div>
+</div></header>
+<main class="wrap">
+  <div class="row intro">
+    <div><h1>Monitor delle dirette</h1><p id="mode" class="muted"></p></div>
+    <ul id="summary" aria-label="Riepilogo"></ul>
+  </div>
+  <p id="alert" role="alert" hidden></p>
+  <section id="onboard" hidden>
+    <div id="dedicated">
+      <h2>Attiva le quattro schede</h2>
+      <p>Apri <strong>Switcher Uculu</strong> dal menu Applicazioni di Ubuntu. Scegli <strong>2</strong> per collegare le app Twitch e Kick, poi <strong>3</strong> per accedere ai siti. Quando hai finito, usa <strong>4</strong> per avviare le schede o <strong>5</strong> per metterle in pausa.</p>
+    </div>
+    <div id="session" hidden>
+      <div id="session-copy">
+        <div class="row"><h2 id="browser-profile"></h2><span id="browser-state" role="status"></span></div>
+        <p id="apps-missing" class="warn" hidden>Collega prima le app Twitch e Kick. Apri <strong>Switcher Uculu</strong> dal menu Applicazioni di Ubuntu e scegli <strong>2</strong>.</p>
+        <p id="browser-permission">Chrome richiede la tua autorizzazione al controllo del browser. Il permesso può estendersi a tutte le schede. Switcher gestisce solo le pagine che crea.</p>
+        <p id="panel-help">Le pagine e i controlli Drop lavorano in background nel profilo Ivan. Per accedere ai siti o ripristinare la sessione, premi <strong>Ferma le attività</strong>, scegli <strong>Schede visibili</strong> e ricollega Chrome.</p>
+        <p id="visible-help" hidden>In questa modalità puoi accedere ai siti e controllare i lettori nelle schede di Ivan. Per tornare al solo pannello, ferma le attività, cambia modalità e ricollega Chrome.</p>
+        <p id="browser-message" class="muted" role="status" hidden></p>
+        <p id="session-error" class="bad" role="alert" hidden></p>
+      </div>
+      <div id="session-actions">
+        <fieldset id="view-choice" disabled>
+          <legend class="sr">Visualizzazione delle attività di Chrome</legend>
+          <label><input id="panel-only" type="radio" name="view" value="panel" aria-describedby="panel-help" checked>Solo pannello</label>
+          <label><input id="visible-tabs" type="radio" name="view" value="tabs" aria-describedby="visible-help">Schede visibili</label>
+        </fieldset>
+        <button id="start-session" type="button" class="primary" aria-describedby="browser-permission" disabled>Collega Chrome e avvia</button>
+        <button id="stop-session" type="button" disabled hidden>Ferma le attività</button>
+      </div>
+    </div>
+    <p class="muted">Puoi già modificare le liste. Con Discover attivo, ogni scheda Twitch cerca prima nella propria lista, poi tra gli stemmi Twitch Gaming mancanti, quindi nell’altra lista e infine sceglie una diretta casuale di qualsiasi categoria, anche senza Drop. Su Kick, Discover cerca i Drop nella categoria scelta. Askell può inviare le frasi predefinite del canale quando la diretta è attiva.</p>
+  </section>
+  <p id="notice" role="status"></p>
+  <section id="cards" aria-label="Profili"></section>
+  <section id="gaming" aria-labelledby="gaming-title" hidden>
+    <div>
+      <h2 id="gaming-title">Twitch Gaming · Stemmi da visione</h2>
+      <p class="muted">Dopo i canali prioritari, Discover cerca le campagne attive con stemmi che ti mancano e che puoi ottenere con la sola visione.</p>
+      <p id="gaming-message" role="status"></p>
+      <p id="gaming-checked" class="muted"></p>
+    </div>
+    <ul id="gaming-counts" aria-label="Stemmi da visione delle campagne attive">
+      <li><strong id="gaming-total">—</strong>Totali</li>
+      <li><strong id="gaming-earned">—</strong>Ottenuti</li>
+      <li><strong id="gaming-remaining">—</strong>Mancanti</li>
+    </ul>
+    <div id="gaming-detail" hidden>
+      <p id="gaming-reward"></p>
+      <div id="gaming-progress" hidden>
+        <progress id="gaming-bar" max="100" aria-label="Progresso dello stemma da visione"></progress>
+        <span id="gaming-percent"></span>
+      </div>
+    </div>
+  </section>
+  <section id="health" aria-label="Manutenzione oraria" hidden></section>
+  <section class="events" aria-labelledby="activity">
+    <div class="subhead"><h2 id="activity">Attività recente</h2><p id="last" class="muted"></p></div>
+    <ol id="log"></ol>
+  </section>
+  <footer>Pannello locale · Aggiornamento ogni 5 secondi · Orari locali</footer>
+  <section id="askell-site" hidden style="margin-top:24px">
+    <div class="row"><h2>Askell · sito del canale</h2><a href="#cards">Torna alle attività</a></div>
+    <p class="muted" style="margin:8px 0 12px">Usa la sezione Live del sito per collegare Twitch. Durante l’accesso può aprirsi una finestra temporanea.</p>
+    <iframe title="Sito Askell e modalità lurk" id="askell-frame" name="switcher-askell"
+      style="display:block;width:100%;height:650px;border:1px solid var(--line);border-radius:16px"
+      sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms"
+      allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>
+  </section>
+</main>
+<dialog id="editor" aria-labelledby="edit-title" aria-describedby="editing-id">
+  <div class="editor-head">
+    <div class="row"><h2 id="edit-title">Gestisci canali</h2><span id="edit-platform"></span></div>
+    <p id="editing-id" class="muted"></p>
+    <p id="demo-note" class="warn" hidden>Simulazione · Le modifiche si perdono al riavvio.</p>
+  </div>
+  <div id="edit-body">
+    <p id="loading" role="status" class="muted">Caricamento dei canali…</p>
+    <fieldset id="fields" hidden aria-label="Preferenze della scheda">
+      <div class="row"><h3>Ordine di priorità</h3><span id="count" class="muted"></span></div>
+      <p id="priority-info" class="muted">Il primo canale disponibile ha la precedenza. Usa le frecce per cambiare l’ordine.</p>
+      <div class="add-line">
+        <input id="new-channel" class="input" type="text" aria-label="Nome del canale" placeholder="Nome del canale" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button id="add-channel" type="button">Aggiungi</button>
+      </div>
+      <ol id="queue" aria-label="Canali in ordine di priorità"></ol>
+      <p class="sr" id="queue-change" role="status"></p>
+      <div class="option">
+        <label class="choice"><input type="checkbox" id="discover" aria-describedby="discover-info" aria-controls="category-box"><span id="discover-label">Discover · Solo Drop</span></label>
+        <p id="discover-info" class="muted">Se la lista non offre dirette disponibili, cerca nella categoria solo canali con Drop segnalati.</p>
+        <div id="category-box" hidden>
+          <label for="category">Nome esatto della categoria</label>
+          <input type="text" id="category" class="input" maxlength="80" autocomplete="off" required>
+        </div>
+      </div>
+      <div id="points-box" class="option" hidden>
+        <label class="choice"><input type="checkbox" id="points">Raccogli i bonus Punti canale</label>
+      </div>
+    </fieldset>
+  </div>
+  <div class="editor-foot">
+    <p id="edit-error" class="error bad" role="alert" hidden></p>
+    <div class="editor-actions">
+      <button id="reload" type="button" hidden>Riprova</button>
+      <button id="cancel" type="button" autofocus>Annulla</button>
+      <button id="save" class="primary" type="button" disabled>Salva</button>
+    </div>
+  </div>
+</dialog>
+<script>
+'use strict';
+const byId=id=>document.getElementById(id);
+function element(tag, value, cls) {
+  const el=document.createElement(tag);
+  if(value!=null) el.textContent=String(value);
+  if(cls) el.className=cls;
+  return el;
+}
+function setLabel(el,value) {
+  if(el.textContent!==value) el.textContent=value;
+}
+const clock=new Intl.DateTimeFormat('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const day=new Intl.DateTimeFormat('it-IT',{day:'2-digit',month:'2-digit'});
+function timestamp(value) {
+  const t=new Date(value);
+  if(!value||!Number.isFinite(t.getTime())) return element('span','In attesa');
+  const text=(new Date().toDateString()===t.toDateString()?'':day.format(t)+' ')+clock.format(t);
+  const el=element('time',text);
+  el.dateTime=t.toISOString();
+  el.title=t.toLocaleString('it-IT');
+  return el;
+}
+const reserved=new Set('settings login logout oauth drops inventory following directory subscriptions videos clips browse account dashboard signup wallet auth api search downloads password privacy categories rewards payments register'.split(' '));
+function channel(platform,login,active) {
+  const name=String(login);
+  const twitch=platform==='twitch';
+  const askell=platform==='askell';
+  const valid=askell?name==='askelll':twitch?/^[a-z0-9_]{3,25}$/i.test(name):platform==='kick'&&/^[a-z0-9_-]{1,25}$/i.test(name);
+  if(!active||!valid||reserved.has(name.toLowerCase())) return element('span',name);
+  const a=element('a',name);
+  a.href=askell?'https://askell.it/#lurk':(twitch?'https://www.twitch.tv/':'https://kick.com/')+name;
+  a.target='_blank';
+  a.rel='noopener noreferrer';
+  a.title='Apri '+name+' in una nuova scheda';
+  return a;
+}
+function videoDuration(seconds) {
+  const s=Math.floor(seconds),h=Math.floor(s/3600),m=Math.floor(s/60)%60;
+  return [h&&h+' h',m&&m+' min',s%60&&(s%60)+' s'].filter(Boolean).join(' ');
+}
+function card(p,stale,demo,gaming,panelOnly) {
+  const issue=Boolean(p.error)||stale;
+  const out=element('article',null,issue?'problem':'');
+  const top=element('div',null,'row');
+  const platform=p.platform;
+  const askell=platform==='askell';
+  if(askell) out.classList.add('askell-card');
+  const suffix=' / '+platform;
+  const name=String(p.id).endsWith(suffix)?String(p.id).slice(0,-suffix.length):p.id;
+  top.append(element('h2',name),element('span',askell?'Askell':platform==='kick'?'Kick':'Twitch','platform '+platform));
+  out.append(top);
+  const main=element('div');
+  const source=askell?'Lurk':
+    platform==='twitch'&&p.selection==='shared'?'Dall’altra lista':
+    platform==='twitch'&&p.selection==='open'?'Discover casuale':
+    p.source==='fallback'?(gaming&&platform==='twitch'?'Discover · Twitch Gaming':'Alternativa'):
+    p.source==='priority'?'Priorità':'Canale';
+  main.append(element('p',issue?'Ultima selezione':source,'label'));
+  const title=element('p',null,'target');
+  const active=!issue&&!demo&&Boolean(p.checkedAt);
+  if(p.target) title.append(channel(platform,p.target,active));
+  else title.textContent=issue?'Dati non disponibili':p.standby?'In attesa':!p.checkedAt?'Primo controllo':
+    askell?'askelll · Offline':platform==='twitch'?'In attesa':'Nessun canale selezionato';
+  main.append(title,element('p',p.state,'state '+(issue?'muted':p.target?'ok':'muted')));
+  const video=p.playback;
+  if(panelOnly&&!askell&&active&&p.target&&!p.standby&&Number.isFinite(video?.seconds)&&video.seconds>=1&&
+      typeof video.checkedAt==='string'&&Number.isFinite(Date.parse(video.checkedAt))) {
+    const note=element('p','Video avanzato di '+videoDuration(video.seconds),'playback');
+    note.title='Avanzamento del lettore in questa sessione. L’accredito dei premi dipende dalla piattaforma.';
+    note.append(' · ',timestamp(video.checkedAt));
+    main.append(note);
+  }
+  out.append(main);
+  if(p.error) out.append(element('p',p.error,'error bad'));
+  if(stale) out.append(element('p','Controllo non aggiornato','warn state'));
+  const others=[...new Set(p.live)].filter(x=>x!==p.target);
+  if(others.length) {
+    const section=element('div');
+    section.append(element('p',issue?'Ultime dirette rilevate':p.target?'Altre dirette':'Dirette rilevate','label'));
+    const links=element('ul',null,'links');
+    for(const login of others) {
+      const li=element('li');
+      li.append(channel(platform,login,active));
+      links.append(li);
+    }
+    section.append(links);
+    out.append(section);
+  }
+  if(askell && panelOnly && !p.standby && !demo && typeof p.linked==='boolean') {
+    if(p.linked) out.append(element('p','Twitch collegato','playback'));
+    else {
+      const linkButton=element('button','Collega Twitch su Askell','manage');
+      linkButton.type='button';
+      linkButton.disabled=Boolean(sendingAction);
+      linkButton.addEventListener('click',()=>changeSession('link-askell',linkButton));
+      out.append(linkButton);
+    }
+  }
+  if(!askell) {
+    const manage=element('button','Gestisci','manage');
+    manage.type='button';
+    manage.dataset.profile=p.id;
+    manage.setAttribute('aria-haspopup','dialog');
+    manage.setAttribute('aria-label','Gestisci '+p.id);
+    manage.addEventListener('click',()=>edit(p,demo));
+    out.append(manage);
+  }
+  const time=element('div',null,'row muted time');
+  time.append(element('span','Ultimo controllo'),timestamp(p.checkedAt));
+  out.append(time);
+  return out;
+}
+let lastData=null, previousCards='', previousEvents='', previousHealth='';
+function hasGaming(data) {
+  return Boolean(data?.gaming&&typeof data.gaming==='object'&&!Array.isArray(data.gaming));
+}
+function renderGaming(data,stale) {
+  const enabled=hasGaming(data);
+  byId('gaming').hidden=!enabled;
+  if(!enabled) return;
+  const g=data.gaming;
+  const text=value=>typeof value==='string'?value.trim():'';
+  const checkedAt=text(g.checkedAt);
+  const checked=Number.isFinite(Date.parse(checkedAt));
+  const when=byId('gaming-checked');
+  when.className=stale?'warn':'muted';
+  when.replaceChildren(stale?'Dati non aggiornati · ':'',checked?'Ultimo controllo · ':'',timestamp(checkedAt));
+  setLabel(byId('gaming-message'),text(g.message)||(checked?'Stato degli stemmi non disponibile.':'In attesa della verifica delle campagne.'));
+  for(const key of ['total','earned','remaining']) {
+    const n=g[key];
+    setLabel(byId('gaming-'+key),Number.isSafeInteger(n)&&n>=0?n.toLocaleString('it-IT'):'—');
+  }
+  const detail=[text(g.game),text(g.reward),text(g.slot)].filter(Boolean).join(' · ');
+  const progress=Number.isFinite(g.progress)&&g.progress>=0&&g.progress<=100;
+  byId('gaming-detail').hidden=!detail&&!progress;
+  byId('gaming-reward').hidden=!detail;
+  setLabel(byId('gaming-reward'),detail);
+  byId('gaming-progress').hidden=!progress;
+  if(progress) {
+    byId('gaming-bar').value=g.progress;
+    setLabel(byId('gaming-percent'),g.progress.toLocaleString('it-IT',{maximumFractionDigits:1})+'%');
+  }
+}
+function renderHealth(sample,offline) {
+  const block=byId('health');
+  block.hidden=!sample;
+  if(!sample) return;
+  const age=Date.now()-Date.parse(sample.sampledAt);
+  const stale=offline||!Number.isFinite(age)||age>75*60000;
+  const key=JSON.stringify([sample,stale,new Date().toDateString()]);
+  if(key===previousHealth) return;
+  const label=element('div');
+  label.append(element('h2','Manutenzione oraria'),element('p',null,'muted'));
+  label.lastChild.append(timestamp(sample.sampledAt));
+  const number=(n,unit)=>Number.isFinite(n)?n.toLocaleString('it-IT',{maximumFractionDigits:1})+unit:'—';
+  const storage=n=>n>=1024*1024*1024?number(n/1024**3,' GB'):n>=1024*1024?number(n/1024**2,' MB'):n>=1024?number(n/1024,' KB'):number(n,' B');
+  const readings=[
+    ['CPU',number(sample.cpuPercent,'%')],
+    ['RAM usata',number(sample.memoryPercent,'%')],
+    ['RAM libera',number(sample.availableMB,' MB')],
+    ['Disco usato',number(sample.diskPercent,'%')],
+    ['Spazio liberato',storage(sample.cleanedBytes)]
+  ];
+  block.replaceChildren(label,...readings.map(([title,value])=>{
+    const metric=element('div',null,'metric');
+    metric.append(element('span',title,'muted'),element('strong',value));
+    return metric;
+  }));
+  const warnings=Array.isArray(sample.warnings)?sample.warnings.slice():[];
+  if(sample.pressure===true&&!warnings.length) warnings.push('Risorse sotto pressione.');
+  if(stale) warnings.unshift('Lettura non aggiornata.');
+  if(warnings.length) block.append(element('p',warnings.join(' · '),'warn'));
+  previousHealth=key;
+}
+let sendingAction=null, sessionOffline=false, pendingView=null;
+function panelMode(data) {
+  return Boolean(data.existingProfile)&&(pendingView??(data.panelOnly!==false));
+}
+byId('view-choice').addEventListener('change',()=>{
+  if(!lastData?.existingProfile||byId('view-choice').disabled) return;
+  pendingView=byId('panel-only').checked;
+  render(lastData,sessionOffline);
+});
+function renderSession(data,offline) {
+  sessionOffline=offline;
+  const existing=Boolean(data.existingProfile);
+  byId('onboard').hidden=!existing&&!data.standby;
+  byId('dedicated').hidden=existing;
+  byId('session').hidden=!existing;
+  const start=byId('start-session'),stop=byId('stop-session');
+  if(!existing) {
+    pendingView=null;
+    byId('view-choice').disabled=true;
+    start.disabled=stop.disabled=true;
+    return;
+  }
+  const state=data.browserState,linked=state==='linked';
+  if((!linked||!data.panelOnly)&&!byId('askell-site').hidden){
+    byId('askell-site').hidden=true;
+    byId('askell-frame').removeAttribute('src');
+  }
+  if(linked||state==='connecting') pendingView=null;
+  const panelOnly=panelMode(data);
+  byId('panel-only').checked=panelOnly;
+  byId('visible-tabs').checked=!panelOnly;
+  byId('view-choice').disabled=offline||Boolean(sendingAction)||linked||state==='connecting'||data.demo===true;
+  byId('panel-help').hidden=!panelOnly;
+  byId('visible-help').hidden=panelOnly;
+  const labels={standby:'In attesa',connecting:'Connessione in corso',linked:'Collegato',disconnected:'Disconnesso',error:'Collegamento non riuscito'};
+  setLabel(byId('browser-profile'),'Chrome · '+data.existingProfile);
+  const label=byId('browser-state');
+  setLabel(label,offline?'Stato non aggiornato':sendingAction==='stop'?'Arresto in corso':sendingAction==='start'&&!linked?'Attendi la richiesta di Chrome':labels[state]||'Stato non disponibile');
+  label.className=offline?'warn':linked?'ok':state==='error'?'bad':'warn';
+  byId('apps-missing').hidden=data.appsReady===true||linked;
+  const message=byId('browser-message');
+  message.hidden=!data.browserMessage;
+  setLabel(message,data.browserMessage||'');
+  start.hidden=linked;
+  stop.hidden=!linked;
+  const blocked=offline||Boolean(sendingAction)||data.demo===true;
+  start.disabled=blocked||data.appsReady!==true||!['standby','disconnected','error'].includes(state);
+  stop.disabled=blocked||!linked;
+}
+async function changeSession(action,button) {
+  if(!lastData?.existingProfile||button.disabled||button.hidden||sendingAction||sessionOffline) return;
+  const payload=action==='start'?{action,panelOnly:byId('panel-only').checked}:{action};
+  sendingAction=action;
+  const error=byId('session-error');
+  error.hidden=true;
+  renderSession(lastData,sessionOffline);
+  try {
+    const response=await fetch('/session',{
+      method:'POST',mode:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(120000),
+      headers:{'Content-Type':'application/json','X-Switcher':'dashboard'},body:JSON.stringify(payload)
+    });
+    const result=await response.json().catch(()=>null);
+    if(!response.ok||result?.ok!==true) {
+      error.textContent=typeof result?.error==='string'?result.error:'Operazione non confermata. Verifica lo stato di Chrome.';
+      error.hidden=false;
+    }
+  } catch {
+    error.textContent='Il servizio non ha confermato la richiesta. Controlla Chrome prima di riprovare.';
+    error.hidden=false;
+  } finally {
+    await poll();
+    sendingAction=null;
+    if(lastData) renderSession(lastData,sessionOffline);
+  }
+}
+byId('start-session').addEventListener('click',event=>changeSession('start',event.currentTarget));
+byId('stop-session').addEventListener('click',event=>changeSession('stop',event.currentTarget));
+function render(data,offline) {
+  const connection=byId('connection');
+  const alert=byId('alert');
+  const interval=Number(data?.intervalSeconds)||60;
+  const isOld=value=>!Number.isFinite(Date.parse(value))||Date.now()-Date.parse(value)>Math.max(30000,interval*2500);
+  const stale=!!data&&isOld(data.updatedAt);
+  const flags=data?.profiles.map(p=>offline||stale||!!p.checkedAt&&isOld(p.checkedAt))||[];
+  const delayed=stale||flags.some(Boolean);
+  setLabel(connection,offline?'Disconnesso':delayed?'Dati in ritardo':data.demo?'Simulazione':'Connesso');
+  connection.className='pill '+(offline?'bad':delayed||data.demo?'warn':'ok');
+  const message=offline?'Il servizio locale non risponde. '+(data?'Sono visibili gli ultimi dati ricevuti. ':'')+'Nuovo tentativo tra 5 secondi.':delayed?'Uno o più controlli sono in ritardo. Verifica che il servizio locale sia attivo.':'';
+  alert.hidden=!message;
+  setLabel(alert,message);
+  if(!data) return;
+  renderGaming(data,offline||stale);
+  renderHealth(data.health,offline);
+  const {profiles,events,demo}=data;
+  renderSession(data,offline);
+  const panelOnly=panelMode(data);
+  for(const p of profiles) p.standby=data.standby;
+  const mode=data.standby?'Pannello attivo · Automazione in pausa':data.mode==='watch'?'Riproduzione automatica':'Solo monitoraggio';
+  setLabel(byId('mode'),(demo?'Dati simulati · ':'')+mode+' · Controllo ogni '+interval+' s');
+  const gaming=hasGaming(data);
+  const key=JSON.stringify([profiles,flags,demo,gaming,panelOnly,Boolean(sendingAction),new Date().toDateString()]);
+  if(key!==previousCards) {
+    const issues=profiles.filter((p,i)=>p.error||flags[i]).length;
+    const selected=profiles.filter((p,i)=>p.target&&p.checkedAt&&!p.error&&!flags[i]).length;
+    const items=[[panelOnly?'Attività':'Schede',profiles.length],['Con diretta',selected],['Da verificare',issues]];
+    byId('summary').replaceChildren(...items.map(([name,count],index)=>{
+      const li=element('li',null,index===2&&count?'bad':'');
+      li.append(element('strong',count),name);
+      return li;
+    }));
+    const focus=document.activeElement;
+    const focusIndex=[...byId('cards').children].indexOf(focus?.closest('article'));
+    byId('cards').classList.toggle('four',profiles.length===4);
+    byId('cards').replaceChildren(...profiles.map((p,i)=>card(p,flags[i],demo,gaming,panelOnly)));
+    if(!profiles.length) byId('cards').append(element('p','Nessun profilo configurato.','muted'));
+    if(focus?.matches('.manage')) focusManage(focus.dataset.profile);
+    else if(focusIndex>=0) [...(byId('cards').children[focusIndex]?.querySelectorAll('a')||[])].find(a=>a.href===focus.href)?.focus({preventScroll:true});
+    previousCards=key;
+  }
+  byId('last').replaceChildren('Dati del servizio · ',timestamp(data.updatedAt));
+  const eventKey=JSON.stringify([events,new Date().toDateString()]);
+  if(previousEvents!==eventKey) {
+    const rows=events.map(event=>{
+      const row=element('li');
+      row.append(timestamp(event.time),element('strong',event.id),element('span',event.message));
+      return row;
+    });
+    if(!rows.length) rows.push(element('li','Nessun evento registrato.','empty muted'));
+    byId('log').replaceChildren(...rows);
+    previousEvents=eventKey;
+  }
+}
+// La bozza vive nel dialogo. I controlli periodici aggiornano solo le schede.
+const modal=byId('editor');
+const input=byId('new-channel');
+const discover=byId('discover');
+const category=byId('category');
+const queue=byId('queue');
+let draft=null, noticeTimer;
+function focusManage(id) {
+  [...document.querySelectorAll('.manage')].find(el=>el.dataset.profile===id)?.focus({preventScroll:true});
+}
+function editorError(text='',target) {
+  const alert=byId('edit-error');
+  alert.hidden=!text;
+  alert.textContent=text;
+  target?.focus();
+}
+function busy(saving) {
+  byId('fields').disabled=saving;
+  byId('cancel').disabled=saving;
+  byId('save').disabled=saving||!draft?.channels;
+  byId('save').textContent=saving?'Salvataggio…':'Salva';
+  modal.setAttribute('aria-busy',String(saving));
+}
+function closeEditor() {
+  if(!draft||draft.saving) return;
+  const id=draft.id;
+  draft.read?.abort();
+  draft=null;
+  modal.close();
+  focusManage(id);
+}
+modal.addEventListener('cancel',event=>{event.preventDefault();closeEditor()});
+byId('cancel').addEventListener('click',closeEditor);
+function toggleCategory() {
+  const twitch=draft?.platform==='twitch';
+  const order=discover.checked?
+    'Prima questa lista, poi gli stemmi Twitch Gaming, quindi l’altra lista e infine una diretta casuale di qualsiasi categoria, anche senza Drop.':
+    'Con Discover disattivato, la scheda cerca solo in questa lista e poi nell’altra lista Twitch dello stesso profilo.';
+  setLabel(byId('priority-info'),twitch?
+    order+' L’altra scheda conserva la sua prima scelta. Usa le frecce per ordinare i canali.':
+    'Il primo canale disponibile ha la precedenza. Usa le frecce per cambiare l’ordine.');
+  byId('category-box').hidden=twitch||!discover.checked;
+  category.disabled=twitch||!discover.checked;
+  category.required=!twitch;
+  if(twitch) discover.removeAttribute('aria-controls');
+  else discover.setAttribute('aria-controls','category-box');
+  setLabel(byId('discover-label'),twitch?'Discover · Stemmi e dirette casuali':'Discover · Solo Drop');
+  setLabel(byId('discover-info'),twitch?
+    'Attiva la ricerca degli stemmi da sola visione che ti mancano e, come ultima alternativa, una diretta casuale.':
+    'Se la lista non offre dirette disponibili, cerca nella categoria solo canali con Drop segnalati.');
+}
+discover.addEventListener('change',()=>{
+  toggleCategory();
+  editorError();
+  if(!category.disabled) category.focus();
+});
+function drawQueue() {
+  const names=draft.channels;
+  byId('count').textContent=names.length+(names.length===1?' canale':' canali');
+  const rows=names.map((name,i)=>{
+    const row=element('li');
+    row.append(element('span',i+1,'rank'),element('span',name,'login'));
+    for(const [kind,text,title,disabled] of [
+      ['up','↑','Sposta in alto '+name,i===0],
+      ['down','↓','Sposta in basso '+name,i===names.length-1],
+      ['remove','×','Rimuovi '+name,false]
+    ]) {
+      const button=element('button',text,kind);
+      button.type='button';
+      button.disabled=disabled;
+      button.title=title;
+      button.setAttribute('aria-label',title);
+      button.addEventListener('click',()=>{
+        editorError();
+        const remove=kind==='remove';
+        const index=remove?Math.min(i,names.length-2):i+(kind==='up'?-1:1);
+        names.splice(i,1);
+        if(!remove) names.splice(index,0,name);
+        drawQueue();
+        byId('queue-change').textContent=remove?'Rimosso '+name:name+' spostato in posizione '+(index+1);
+        const row=queue.children[index];
+        const next=row?.querySelector('.'+kind+':enabled')||row?.querySelector('button:enabled')||input;
+        next.focus();
+      });
+      row.append(button);
+    }
+    return row;
+  });
+  if(!rows.length) rows.push(element('li','La lista è vuota. Aggiungi un canale o attiva Discover.','empty'));
+  queue.replaceChildren(...rows);
+}
+function addChannel() {
+  const name=input.value.trim().toLowerCase();
+  const valid=draft.platform==='twitch'?/^[a-z0-9_]{3,25}$/:/^[a-z0-9_-]{1,25}$/;
+  if(!valid.test(name)||reserved.has(name)) {
+    editorError('Inserisci il nome del canale senza URL, spazi o @.',input);
+    return false;
+  }
+  if(draft.channels.includes(name)) {
+    editorError('Il canale è già nella lista.',input);
+    return false;
+  }
+  if(draft.channels.length>=300) {
+    editorError('Puoi inserire fino a 300 canali per scheda.',input);
+    return false;
+  }
+  draft.channels.push(name);
+  input.value='';
+  editorError();
+  drawQueue();
+  queue.scrollTop=queue.scrollHeight;
+  byId('queue-change').textContent='Aggiunto '+name;
+  input.focus();
+  return true;
+}
+byId('add-channel').addEventListener('click',addChannel);
+input.addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&!event.isComposing) {event.preventDefault();addChannel()}
+});
+async function requestConfig(payload,signal) {
+  const response=await fetch('/config',{
+    method:payload?'POST':'GET',signal,cache:'no-store',redirect:'error',
+    headers:payload?{'Content-Type':'application/json','X-Switcher':'dashboard'}:{'X-Switcher':'dashboard'},
+    body:payload?JSON.stringify(payload):undefined
+  });
+  const data=await response.json().catch(()=>null);
+  if(!response.ok||!data) throw Object.assign(Error('config'),{status:response.status,reason:typeof data?.error==='string'?data.error:null});
+  return data;
+}
+async function edit({id,platform},demo) {
+  if(!['twitch','kick'].includes(platform)||draft?.saving) return;
+  draft?.read?.abort();
+  const local={id,platform,demo,read:new AbortController()};
+  draft=local;
+  editorError();
+  busy(false);
+  byId('notice').textContent='';
+  byId('editing-id').textContent=id;
+  byId('edit-platform').textContent=platform==='twitch'?'Twitch':'Kick';
+  byId('edit-platform').className='platform '+platform;
+  byId('demo-note').hidden=!demo;
+  byId('fields').hidden=true;
+  byId('loading').hidden=false;
+  byId('reload').hidden=true;
+  if(!modal.open) modal.showModal();
+  const timer=setTimeout(()=>local.read.abort(),8000);
+  try {
+    const config=await requestConfig(null,local.read.signal);
+    if(draft!==local) return;
+    const entry=config.profiles?.find(p=>p.id===id&&p.platform===platform);
+    if(typeof config.revision!=='string'||!Array.isArray(entry?.channels)||!entry.channels.every(name=>typeof name==='string')) throw Error('config');
+    local.revision=config.revision;
+    local.channels=entry.channels.slice();
+    input.value='';
+    discover.checked=entry.fallback!=null;
+    category.value=platform==='twitch'?'':entry.fallback??'';
+    byId('points-box').hidden=platform!=='twitch';
+    byId('points').checked=platform==='twitch'&&entry.points===true;
+    toggleCategory();
+    drawQueue();
+    byId('fields').hidden=false;
+    byId('save').disabled=false;
+    byId('edit-body').scrollTop=0;
+    queue.scrollTop=0;
+    input.focus({preventScroll:true});
+  } catch(error) {
+    if(draft!==local) return;
+    editorError(error.reason||'Impossibile caricare le preferenze. Verifica il servizio locale.');
+    byId('reload').textContent='Riprova';
+    byId('reload').hidden=false;
+  } finally {
+    clearTimeout(timer);
+    if(draft===local) byId('loading').hidden=true;
+  }
+}
+byId('reload').addEventListener('click',()=>edit(draft,draft.demo));
+byId('save').addEventListener('click',async()=>{
+  if(!draft?.channels||draft.saving) return;
+  const {id,revision,platform,channels,demo}=draft;
+  if(input.value.trim()&&!addChannel()) return;
+  const fallback=discover.checked?(platform==='twitch'?'':category.value.trim()):null;
+  if(platform!=='twitch'&&fallback==='') return editorError('Indica la categoria oppure disattiva Discover.',category);
+  const points=platform==='twitch'&&byId('points').checked;
+  editorError();
+  draft.saving=true;
+  busy(true);
+  try {
+    const result=await requestConfig({id,revision,channels,fallback,points},AbortSignal.timeout(10000));
+    if(result.ok!==true) throw Error('config');
+    draft.saving=false;
+    closeEditor();
+    byId('notice').textContent=id+(demo?' · Modifiche salvate nella simulazione.':' · Preferenze salvate.');
+    clearTimeout(noticeTimer);
+    noticeTimer=setTimeout(()=>{byId('notice').textContent=''},6000);
+    poll();
+  } catch(error) {
+    draft.saving=false;
+    busy(false);
+    if(error.status===409) {
+      byId('save').disabled=true;
+      byId('reload').textContent='Scarta e ricarica';
+      byId('reload').hidden=false;
+      editorError(error.reason||'Le preferenze sono cambiate. La bozza è ancora visibile. Ricarica per leggere la nuova versione.');
+    } else editorError(error.reason||'Salvataggio non confermato. Controlla la connessione e riprova.');
+  }
+});
+async function poll() {
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),4300);
+  try {
+    const response=await fetch('/status',{cache:'no-store',signal:controller.signal,redirect:'error'});
+    if(!response.ok) throw Error();
+    const data=await response.json();
+    if(!Array.isArray(data.profiles)||!data.profiles.every(p=>p&&Array.isArray(p.live)&&['kick','twitch','askell'].includes(p.platform))||
+      !Array.isArray(data.events)||!data.events.every(e=>e&&typeof e==='object')) throw Error();
+    render(data,false);
+    lastData=data;
+  } catch {
+    render(lastData,true);
+  } finally {clearTimeout(timer)}
+}
+poll();
+setInterval(poll,5000);
+</script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+{
+  "mode": "watch",
+  "intervalSeconds": 60,
+  "profiles": [
+    {
+      "profile": "uculu",
+      "slot": "twitch-1",
+      "platform": "twitch",
+      "channels": [],
+      "fallback": "",
+      "points": false
+    },
+    {
+      "profile": "uculu",
+      "slot": "twitch-2",
+      "platform": "twitch",
+      "channels": [],
+      "fallback": "",
+      "points": false
+    },
+    {
+      "profile": "uculu",
+      "slot": "kick",
+      "platform": "kick",
+      "channels": [],
+      "fallback": null
+    }
+  ],
+  "askell": {
+    "profile": "uculu",
+    "enabled": true,
+    "auto": false
+  }
+}
