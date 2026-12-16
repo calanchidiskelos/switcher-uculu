@@ -4,7 +4,11 @@ const months = 'gen feb mar apr mag giu lug ago set ott nov dic'.split(' ');
 
 // Twitch spesso omette l'anno. Verifichiamo le due estremità insieme, anche a Capodanno.
 function dates(range, now) {
-  const times = [...range.toLowerCase().matchAll(
+  // Twitch può indicare il fuso una volta sola alla fine dell'intervallo.
+  let local = range.toLowerCase().replace(/\bcest\b/g,'gmt+2').replace(/\bcet\b/g,'gmt+1');
+  const zone = local.match(/(?:gmt|utc)(?:\s*[+\-−]\d{1,2}(?::?\d\d)?)?$/)?.[0];
+  if(zone) local=local.replace(/(\d{1,2}:\d\d)(?=\s*(?:–|—|-|al)\s*\D)/,'$1 '+zone);
+  const times = [...local.matchAll(
     /(\d{1,2})\s+([a-z]{3})[a-z]*\.?(?:\s+(20\d\d))?,?\s+(\d{1,2}):(\d\d)\s*(?:gmt|utc)(?:\s*([+\-−])(\d{1,2})(?::?(\d\d))?)?/g
   )];
   if (times.length !== 2) return { until: null };
@@ -107,41 +111,60 @@ function inspect({action, key}) {
     for (let el = header; el && el !== root; el = el.parentElement) {
       if (el.contains(title) || el.contains(labels[last].el)) break;
       const text = elementText(el);
-      const parts = text.split(range);
-      // Twitch ripete lo stesso intervallo accanto al titolo della campagna.
-      // Le altre date appartengono a schede adiacenti e delimitano la ricerca.
-      if (parts.length < 2 || parts.length > 3 || parts[0].replace(publisher,'').trim() !== game) break;
-      if (parts.length === 3 && /Twitch Gaming|Progressi e riscossioni/.test(parts[1])) break;
-      const rest = flat(parts.slice(1).join(' '));
-      if (interval.test(rest)) break;
+      const start = text.indexOf(range);
+      if (start<0 || text.slice(0,start).replace(publisher,'').trim() !== game) break;
+      const rest = flat(text.slice(start + range.length));
       if (/(?:come guadagnare|progressi e riscossioni|abbonati per|acquista per)/i.test(rest)) {
-        const card = el;
-        if (!/progressi e riscossioni/i.test(rest) && !/abbonat|acquist/i.test(rest)) return null;
-        const links = [...card.querySelectorAll('a[href]')].filter(visible);
-        const participant = links.find(a => /canali (?:live |in diretta )?partecipanti/i.test(elementText(a)));
-        let href = '';
-        if (participant) {
-          try {
-            const u = new URL(participant.href, location.origin);
-            if (u.origin === location.origin && !u.username && !u.password && u.pathname.startsWith('/directory/') &&
-                ![...u.searchParams.keys()].some(field => /token|oauth|secret|passw|auth|code/i.test(field))) {
-              u.hash = '';
-              href = u.href;
-            }
-          } catch { /* Il collegamento è facoltativo. */ }
+        // Più offerte dello stesso gioco possono condividere il riepilogo.
+        // Ogni offerta mantiene le proprie date, le proprie regole e il proprio link.
+        const parts = rest.split(/Progressi e riscossioni/i);
+        if (parts.length!==2 || interval.test(parts[1]) || /Twitch Gaming/i.test(parts[0])) return null;
+        const count = (parts[0].match(/Come guadagnare il Drop/gi)||[]).length;
+        const blocks=[];
+        if(count>1) {
+          for(const node of el.querySelectorAll('div,section,article')) {
+            if(!visible(node) || node.contains(header)) continue;
+            const body=elementText(node);
+            if((body.match(/Come guadagnare il Drop/gi)||[]).length!==1 ||
+              !/\bRicompense\b/i.test(body) || /Progressi e riscossioni/i.test(body)) continue;
+            if(!blocks.some(parent=>parent.contains(node))) blocks.push(node);
+          }
+          if(blocks.length!==count) return [];
+        } else blocks.push(el);
+        const offers=[];
+        for(const card of blocks) {
+          const body = card===el ? parts[0] : elementText(card);
+          const offerRange=body.match(interval)?.[0];
+          const clean=flat(offerRange?body.replace(offerRange,' '):body);
+          if(interval.test(clean)) continue;
+          const links = [...card.querySelectorAll('a[href]')].filter(visible);
+          const participant = links.find(a => /canali (?:live |in diretta )?partecipanti/i.test(elementText(a)));
+          let href = '';
+          if (participant) {
+            try {
+              const u = new URL(participant.href, location.origin);
+              if (u.origin === location.origin && !u.username && !u.password && u.pathname.startsWith('/directory/') &&
+                  ![...u.searchParams.keys()].some(field => /token|oauth|secret|passw|auth|code/i.test(field))) {
+                u.hash = '';
+                href = u.href;
+              }
+            } catch { /* Il collegamento è facoltativo. */ }
+          }
+          const images = [];
+          for (const img of card.querySelectorAll('img')) {
+            if (!visible(img) || header.contains(img) && header !== card) continue;
+            try {
+              const src = new URL(img.currentSrc || img.src);
+              if (src.protocol === 'https:' && !src.username && !src.password &&
+                  /(?:^|\.)(?:jtvnw\.net|twitchcdn\.net|ttvnw\.net|twitch\.tv)$/i.test(src.hostname)) {
+                images.push({alt: flat(img.alt), url: src.origin + src.pathname});
+              }
+            } catch { /* Immagine facoltativa. */ }
+          }
+          const main=clean.replace(/\s+Informazioni su questo Drop$/i,'');
+          offers.push({text:main+' Progressi e riscossioni '+parts[1],href,images,offerRange,grouped:count>1});
         }
-        const images = [];
-        for (const img of card.querySelectorAll('img')) {
-          if (!visible(img) || header.contains(img) && header !== card) continue;
-          try {
-            const src = new URL(img.currentSrc || img.src);
-            if (src.protocol === 'https:' && !src.username && !src.password &&
-                /(?:^|\.)(?:jtvnw\.net|twitchcdn\.net|ttvnw\.net|twitch\.tv)$/i.test(src.hostname)) {
-              images.push({alt: flat(img.alt), url: src.origin + src.pathname});
-            }
-          } catch { /* Immagine facoltativa. */ }
-        }
-        return {text:rest, href, images};
+        return offers;
       }
       if (!button && !rest) {
         const controls = [...el.querySelectorAll('button[aria-expanded],[role=button][aria-expanded],summary')].filter(visible);
@@ -153,7 +176,7 @@ function inspect({action, key}) {
     const control = button || item.el;
     if (control.getAttribute('aria-expanded') === 'true') return null;
     if (!visible(control) || control.disabled || control.closest('a,form,input,[role=link],[aria-disabled=true]') ||
-        /riscatt|riscuot|abbon|acquist|compra|regala|claim|subscrib|purchase/i.test(
+        /riscatt|riscuot|abbon|acquist|compra|regala|claim|subscrib|purchase|collega|segui|attiva|gift/i.test(
           elementText(control) + ' ' + (control.getAttribute('aria-label') || ''))) throw Error();
     if (button && !button.contains(item.el) && elementText(button)) throw Error();
     control.scrollIntoView({block:'center'});
@@ -168,21 +191,59 @@ function inspect({action, key}) {
   throw Error();
 }
 
-function badge({game}, {text, href, images}, until) {
-  if (!/questa campagna include (?:uno stemma|un badge) di twitch come ricompensa,? che (?:verrà|viene) (?:riscattat[oa]|riscoss[oa]) automaticamente\b/i.test(text)) return null;
-  if (/\b(?:abbon\w*|regal[ai]|acquist\w*|compra|subscribe\w*|gift\w*|bits?|segui|collega)\b/i.test(text)) return null;
-  if (!href && /\b(?:canali|streamer) (?:live )?(?:specifici|selezionati|indicati|seguenti)|solo (?:su|per) (?:i |alcuni )?canali/i.test(text)) return null;
-  const title = /^(.{1,180}?)\s+Guarda per riscattare\s+Ricompense\b/i.exec(text);
-  const instruction = /Come guadagnare il Drop\s+(.+?)\s+Progressi e riscossioni/i.exec(text)?.[1];
-  if (!title || !instruction) return null;
-  const watch = /^(?:Vai sui canali (?:live |in diretta )?partecipanti[. ]+)?Guarda per\s+(?:(\d{1,3})\s*(?:ora|ore|h)\s*(?:e\s+)?)?(?:(\d{1,4})\s*(?:minuto|minuti|min|m)\s*)?e (?:riscuoti|riscatta) la ricompensa (.{1,180})$/i.exec(instruction);
-  if (!watch) return null;
-  const minutes = Number(watch[1] || 0) * 60 + Number(watch[2] || 0);
-  const reward = watch[3].replace(/\.$/, '').trim();
-  if (!minutes || !reward || /Guarda per/i.test(reward)) return null;
-  const image = images.find(x => x.alt.toLowerCase() === reward.toLowerCase()) ||
-    images.find(x => /reward|drop|badge/i.test(x.url)) || (images.length === 1 ? images[0] : null);
-  return {game, campaign:title[1].trim(), reward, minutes, until, href, icon:image?.url || ''};
+// Il nome scelto per una campagna o un oggetto di gioco può contenere
+// «emote». Serve la descrizione del premio Twitch fuori da titolo e nome.
+function twitchAward(notice, count) {
+  const badge = /questa campagna include (?:uno stemma|un badge) di twitch come ricompensa,? che (?:verrà|viene) (?:riscattat[oa]|riscoss[oa]) automaticamente\b/i;
+  const emote = /\bquesta campagna include (un['’]\s*|un(?:a)?\s+|due\s+|tre\s+|\d+\s+)(?:emote|emoticon) (?:(?:per la |della )?chat )?(?:di |per )?twitch come ricompens[ae]\b/i;
+  const match = emote.exec(notice);
+  if (badge.test(notice)) return count === 1 && !match ? {kind:'badge',autoClaim:true} : null;
+  if (!match) return null;
+  const amount = match[1].trim().toLowerCase();
+  const total = amount === 'due' ? 2 : amount === 'tre' ? 3 : /^un/.test(amount) ? 1 : Number(amount);
+  if (count !== total) return null;
+  const suffix = notice.slice(match.index + match[0].length);
+  const autoClaim = /^,? che (?:verrà|viene|verranno|vengono) (?:riscattat[aoe]|riscoss[aoe]|assegnat[aoe]) automaticamente\b/i.test(suffix);
+  return {kind:'emote',autoClaim};
+}
+
+function watchRewards({game,key}, {text,href,images,grouped}, until) {
+  if (/\b(?:abbon\w*|regal[ai]|acquist\w*|compra\w*|subscri\w*|gift\w*|purchase\w*|buy|bits?|donazion[ei]|dona|segui\w*|follow\w*|collega\w*|link|iscriv\w*|paga\w*|spendi|installa|scarica|condividi|gioca|completa)\b/i.test(text)) return [];
+  if (/\b(?:canali|streamer) (?:live )?(?:specifici|selezionati|indicati|seguenti)|solo (?:su|per) (?:i |alcuni )?canali/i.test(text)) return [];
+  const sections = /^(.{1,180}?) Guarda per riscattare Ricompense(?: (.+?))? Come guadagnare il Drop (.+?) Progressi e riscossioni\b(.*)$/i.exec(text);
+  if (!sections) return [];
+  const [,campaign,rewards='',instruction,progress] = sections;
+  let description = rewards;
+  const steps = instruction.replace(/^Vai sui canali (?:live |in diretta )?partecipanti[. ]+/i,'')
+    .split(/\s+(?=Guarda per\s)/i);
+  const result = [];
+  for (const step of steps) {
+    const watch = /^Guarda per\s+(?:(\d{1,3})\s*(?:ora|ore|h)\s*(?:e\s+)?)?(?:(\d{1,4})\s*(?:minuto|minuti|min|m)\s*)?e (?:riscuoti|riscatta) la ricompensa (.{1,180})$/i.exec(step);
+    if (!watch) return [];
+    const minutes = Number(watch[1] || 0) * 60 + Number(watch[2] || 0);
+    const reward = watch[3].replace(/\.$/,'').trim();
+    const name = reward.toLowerCase();
+    const image = images.find(x => x.alt.toLowerCase() === name);
+    // Un secondo requisito dopo il nome non deve essere letto come parte
+    // della ricompensa. Ogni soglia deve corrispondere a un premio visibile.
+    if (!minutes || !reward || (!image && !(' ' + rewards.toLowerCase() + ' ').includes(' ' + name + ' ')) ||
+        result.some(x => x.reward.toLowerCase() === name)) return [];
+    description = description.replace(reward, ' ');
+    const icon = image || (steps.length === 1 ? images.find(x => /reward|drop|badge|emote/i.test(x.url)) ||
+      (images.length === 1 ? images[0] : null) : null);
+    result.push({game,campaign,campaignKey:key+'\n'+campaign,reward,minutes,until,href,icon:icon?.url || ''});
+  }
+  const notice = description + ' ' + progress.split(/Visualizza ulteriori dettagli forniti da/i)[0];
+  const award = twitchAward(notice,steps.length);
+  if (!award || /\bELEMENTO DI GIOCO\b/i.test(rewards)) return [];
+  // Se il riepilogo è comune, la sola dicitura in fondo alla pagina non
+  // identifica l'offerta. Serve la stessa etichetta accanto a ogni premio.
+  if(grouped) {
+    const type=award.kind==='emote'?/^(emoticon|emote)$/i:/^(badge|stemma)$/i;
+    const labels=description.trim().split(/\s+/);
+    if(labels.length!==steps.length || !labels.every(s=>type.test(s))) return [];
+  }
+  return result.map(row => ({...row,...award}));
 }
 
 export async function readGamingCampaigns(page) {
@@ -209,8 +270,12 @@ export async function readGamingCampaigns(page) {
           details = await page.evaluate(inspect, {action:'read', key:header.key});
         }
         if (!details) throw Error();
-        const item = badge(header, details, period.until);
-        if (item) result.push(item);
+        for(const offer of details) {
+          const window=offer.offerRange ? dates(offer.offerRange,Date.now()) : period;
+          if(!window) continue;
+          const end=Math.min(period.until??Infinity,window.until??Infinity);
+          result.push(...watchRewards(header,offer,Number.isFinite(end)?end:null));
+        }
       } catch {
         // Il cambio di layout di un riquadro non invalida gli altri.
         failed++;

@@ -27,10 +27,12 @@ function inspectInventory() {
   const age = /^(?:(?:\d+|un|una|uno|alcuni|qualche)\s+(?:second[oi]|minut[oi]|or[ae]|giorn[oi]|settiman[ae]|mes[ei]|ann[oi]) fa|un['’]ora fa|l['’]altro ieri|ieri|oggi|adesso|ora|pochi secondi fa|poco fa|un minuto fa|meno di un minuto fa)$/i;
   const percent = /(?:^|\s|\()(\d{1,3}(?:[.,]\d+)?)\s*%/;
   const badge = /^(?:badge|stemma|stemma social media)$/i;
-  const confirmed = /^(?:riscattat[oa]|ottenut[oa]|[✓✔])$/i;
-  const claim = /^(?:riscatta|ritira|richiedi|collega|visualizza codice|mostra codice)\b/i;
+  const emote = /^(?:emote|emoticon)(?: (?:di )?Twitch)?$/i;
+  const confirmed = /^(?:riscattat[oa]|riscoss[oa]|ottenut[oa]|[✓✔])$/i;
+  const claim = /^(?:riscatta|riscuoti|ritira|richiedi|collega|visualizza codice|mostra codice)\b/i;
+  const ready = /^(?:(?:riscatta|riscuoti|ritira|richiedi)(?: ora| (?:la )?ricompensa| (?:il )?drop)?|pront[oa] per il riscatto)$/i;
   const numeric = /^\d+$/;
-  const metadata = /^(?:drop|emote|ricompensa|in avanzamento|in corso|completat[oa]|(?:di )?\d+ (?:or[ae]|minuti?)\b.*)$/i;
+  const metadata = /^(?:drop|ricompensa|in avanzamento|in corso|completat[oa]|(?:di )?\d+ (?:or[ae]|minuti?)\b.*)$/i;
   const images = [...main.querySelectorAll('img')].filter(visible);
   const earned = new Set();
   const progress = [];
@@ -48,15 +50,21 @@ function inspectInventory() {
       if (lines.some(s => /^codice\b/i.test(s))) break;
       const pct = lines.filter(s => percent.test(s));
       const dated = lines.some(s => age.test(s));
-      const labelled = lines.some(s => badge.test(s));
-      if (!pct.length && !dated && !labelled) continue;
-      const labels = [...new Set(lines.filter(s => ![age, percent, badge, confirmed, claim, numeric, metadata]
+      const isEmote = lines.some(s => emote.test(s));
+      const labelled = isEmote || lines.some(s => badge.test(s));
+      const pending = lines.some(s => ready.test(s));
+      if (!pct.length && !dated && !labelled && !pending) continue;
+      const labels = [...new Set(lines.filter(s => ![age, percent, badge, emote, confirmed, claim, ready, numeric, metadata]
         .some(re => re.test(s)) && s.length <= 200 && !/(?:https?:\/\/|@)/i.test(s)))];
       if (labels.length !== 1) continue;
       const [reward] = labels;
-      if (pct.length) {
-        const value = Number(pct[0].match(percent)[1].replace(',', '.'));
-        if (pct.length === 1 && value >= 0 && value <= 100 && ongoing.includes(block(lines))) {
+      if (pct.length || pending) {
+        // A visione conclusa il comando di riscatto può sostituire la percentuale.
+        // Un comando disabilitato o un invito a collegare un account non basta.
+        if (!pct.length && (lines.some(s => claim.test(s) && !ready.test(s)) ||
+            [...box.querySelectorAll('button:disabled,[aria-disabled="true"]')].some(visible))) break;
+        const value = pct.length ? Number(pct[0].match(percent)[1].replace(',', '.')) : 100;
+        if (pct.length <= 1 && value >= 0 && value <= 100 && ongoing.includes(block(original))) {
           progress.push({ reward, percent: value });
           observed = true;
           last = image;
@@ -65,9 +73,10 @@ function inspectInventory() {
       }
       if (lines.some(s => claim.test(s))) break;
       const quantity = lines.findIndex(s => /^[1-9]\d*$/.test(s));
-      const datedCard = dated && quantity > 0 && age.test(lines[quantity - 1]) && lines[quantity + 1] === reward;
+      const datedCard = dated && ((quantity > 0 && age.test(lines[quantity - 1]) && lines[quantity + 1] === reward) ||
+        (isEmote && quantity < 0));
       const checked = labelled && (lines.some(s => confirmed.test(s)) ||
-        [...box.querySelectorAll('[aria-label="Riscattato" i], [aria-label="Riscattata" i], [data-a-target*="checkmark" i]')].some(visible));
+        [...box.querySelectorAll('[aria-label="Riscattato" i], [aria-label="Riscattata" i], [aria-label="Riscosso" i], [aria-label="Riscossa" i], [data-a-target*="checkmark" i]')].some(visible));
       if ((datedCard || checked) && redeemed.includes(block(original))) {
         earned.add(reward);
         observed = true;

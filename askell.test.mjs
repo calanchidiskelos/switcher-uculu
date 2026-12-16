@@ -25,11 +25,19 @@ function fixture(changes = {}) {
   });
   const button = makeButton('start', 'Lurk');
   const retry = makeButton('restart', state.retry);
+  const leave = makeButton('leave', 'Lascia spenta');
+  const notice = {
+    ...visible,
+    matches: selector => !state.unrelated && selector === '.lurk-avviso',
+    get innerText() { return state.notice; },
+    querySelectorAll: selector => selector !== 'button' ? [] :
+      state.duplicate ? [retry, retry, leave] : state.noLeave ? [retry] : [retry, leave],
+  };
   const panel = {
     ...visible, innerText: state.note,
     querySelectorAll(selector) {
       if (selector.startsWith('button[')) return state.noSwitch ? [] : [button];
-      if (selector === 'button') return state.retry ? [button, retry] : [button];
+      if (selector === 'button') return state.retry && !state.outside ? [button, retry] : [button];
       if (selector.startsWith('textarea')) return [0, 1].map(n => ({
         ...visible, value: n === 0 ? state.draft ?? '' : state.draft2 ?? '', defaultValue: state.saved ?? '',
         placeholder: n === 1 ? state.hint2 ?? '' : 'Per esempio: frase',
@@ -45,7 +53,10 @@ function fixture(changes = {}) {
       if (selector === '#live .profilo.collegato') return state.linked ? visible : null;
       return null;
     },
-    querySelectorAll: () => state.prompt ? [visible] : [],
+    querySelectorAll: selector => [
+      ...(state.notice && selector.includes('.lurk-avviso') ? [notice] : []),
+      ...(state.prompt && selector.includes(state.prompt === true ? 'dialog' : state.prompt) ? [visible] : []),
+    ],
     elementFromPoint: () => state.overlay ? 'other' : state.retry ? 'restart' : 'start',
   };
   const fetch = async (path, opts) => {
@@ -113,6 +124,61 @@ test('Askell usa solo l’interruttore nativo spento e attende almeno 60 secondi
 });
 
 const stopped = { note: description + ' Non hai risposto: lurk spento', retry: 'Riattiva la modalità lurk' };
+const timeoutDialog = {
+  retry: stopped.retry,
+  notice: 'Non hai risposto: lurk spento.\nClicca per riattivarla.\nRiattiva la modalità lurk\nLascia spenta',
+};
+
+test('Askell riconosce la finestra di lurk già spento anche fuori dal pannello e nel frame di Ivan', async () => {
+  for (const outside of [true, false]) {
+    const {page, state}=fixture({...timeoutDialog, outside, hint2:'', noSwitch:outside});
+    if (outside) {
+      delete page.mainFrame;
+      delete page.frames;
+      page.childFrames = () => [];
+    }
+    assert.equal((await checkAskell(page, false)).state, 'In diretta · sola osservazione');
+    assert.deepEqual(state.clicks, []);
+    assert.equal((await checkAskell(page, true)).state, 'Riattivazione richiesta');
+    assert.equal((await checkAskell(page, true)).state, 'In attesa della conferma del sito');
+    assert.deepEqual(state.clicks, ['restart']);
+    Object.assign(state,{active:'true', noSwitch:false, notice:'', retry:''});
+    assert.equal((await checkAskell(page, true)).state, 'Lurk attivo');
+    assert.deepEqual(state.clicks, ['restart']);
+  }
+});
+
+test('Askell non ripete il clic se il sito lascia aperto lo stesso avviso oltre un minuto', async t => {
+  const {page,state}=fixture(timeoutDialog);
+  const initial=Date.now();
+  const clock=t.mock.method(Date,'now',()=>initial);
+  assert.equal((await checkAskell(page,true)).state,'Riattivazione richiesta');
+  clock.mock.mockImplementation(()=>initial+90_000);
+  assert.equal((await checkAskell(page,true)).state,'Verifica la richiesta aperta su Askell');
+  assert.deepEqual(state.clicks,['restart']);
+  Object.assign(state,{active:'true',notice:'',retry:''});
+  assert.equal((await checkAskell(page,true)).state,'Lurk attivo');
+  Object.assign(state,timeoutDialog,{active:'false'});
+  assert.equal((await checkAskell(page,true)).state,'Riattivazione richiesta');
+  assert.deepEqual(state.clicks,['restart','restart']);
+});
+
+test('Askell tiene manuali presenza, login, consenso e finestre non univoche', async () => {
+  for (const change of [
+    {notice:'Sei ancora qui? Conferma entro 60 secondi.'},
+    {notice:'Sei ancora qui?', active:'true'}, {notice:timeoutDialog.notice+' Confermi?'},
+    {notice:timeoutDialog.notice.replace('spento.', 'acceso.')},
+    {noLeave:true}, {unrelated:true}, {duplicate:true}, {retry:'Conferma'}, {active:'true'},
+    {prompt:'captcha'}, {prompt:'password'}, {prompt:'dialog'}, {prompt:'challenges.cloudflare.com'},
+    {overlay:true}, {disabled:true}, {online:false}, {linked:false}, {draft2:'privato'},
+    {saved:'privato'}, {navigated:true}, {badge:'diretta.testi.offline'}, {failed:true},
+  ]) {
+    const {page,state}=fixture({...timeoutDialog,...change});
+    await checkAskell(page,true);
+    assert.deepEqual(state.clicks,[],JSON.stringify(change));
+  }
+});
+
 test('Askell accetta il secondo campo senza esempio solo se entrambi i messaggi sono vuoti', async () => {
   for (const hint2 of ['', 'Per esempio: frase']) {
     for (const mode of [{}, stopped]) {

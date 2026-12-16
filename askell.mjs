@@ -4,6 +4,7 @@ const home = 'https://askell.it/#lurk';
 const pages = [home, 'https://www.askell.it/#lurk'];
 const pending = new WeakSet();
 const lastAttempt = new WeakMap();
+const awaitingRestart = new WeakSet();
 const result = (live, state, error = null) => ({ live, state, error });
 
 // Legge solo lo stato visibile del collegamento. Il sito continua a gestire
@@ -61,7 +62,7 @@ async function pauseEmbed(page) {
 
 // Tutto il controllo della pagina avviene nello stesso documento. Nessun dato
 // personale o valore dei campi di testo viene restituito al processo Node.
-async function inspect({ allowed, auto, waiting }) {
+async function inspect({ allowed, auto, waiting, restartPending }) {
   const here = location.href;
   if (!allowed.includes(here)) return 'away';
   const badge = () => document.querySelector('#live .monitor-stato')?.getAttribute('data-campo');
@@ -80,18 +81,35 @@ async function inspect({ allowed, auto, waiting }) {
 
   const visible = el => el && !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
     el.getClientRects().length > 0 && (!el.checkVisibility || el.checkVisibility({ checkOpacity: true }));
-  const text = el => el.innerText.replace(/\s+/g, ' ').trim();
+  const text = el => (el.innerText || '').replace(/\s+/g, ' ').trim();
   const panel = document.querySelector('#live #lurk');
   if (!visible(panel)) return 'panel';
   const switches = panel.querySelectorAll('button[role="switch"][aria-labelledby="lurk-titolo"]');
   const control = switches[0];
-  if (switches.length === 1 && control.getAttribute('aria-checked') === 'true') return 'active';
-  if (!auto) return 'observe';
-  if (waiting) return 'wait';
+  const active = switches.length === 1 && control.getAttribute('aria-checked') === 'true';
+  if (!auto) return active ? 'active' : 'observe';
+  const restartLabel = 'Riattiva la modalità lurk';
+  const expired = 'Non hai risposto: lurk spento';
   const prompts = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], .lurk-avviso, ' +
     'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com" i], [id*="captcha" i], ' +
     '[class*="captcha" i], input[type="password"]';
-  if ([...document.querySelectorAll(prompts)].some(visible)) return 'manual';
+  // La finestra di ripristino può essere esterna a #lurk. Non rispondere
+  // alle domande di presenza, ai consensi o a una seconda finestra aperta.
+  const open = [...document.querySelectorAll(prompts)].filter(visible);
+  let restart = null;
+  if (open.length) {
+    const notice = open[0];
+    if (open.length !== 1 || !notice.matches?.('.lurk-avviso') || active) return 'manual';
+    const expected = expired + '. Clicca per riattivarla. ' + restartLabel + ' Lascia spenta';
+    const compact = s => s.replace(/\s+/g, '');
+    if (compact(text(notice)) !== compact(expected)) return 'manual';
+    const buttons = [...notice.querySelectorAll('button')].filter(visible);
+    if (buttons.length !== 2 || text(buttons[0]) !== restartLabel || text(buttons[1]) !== 'Lascia spenta') return 'manual';
+    restart = buttons[0];
+  }
+  if (active) return 'active';
+  if (waiting) return 'wait';
+  if (restartPending) return 'manual';
   if (!visible(document.querySelector('#live .profilo.collegato'))) return 'link';
 
   const info = text(panel);
@@ -103,16 +121,18 @@ async function inspect({ allowed, auto, waiting }) {
         !field.defaultValue && (i === 1 || /^Per esempio:/i.test(field.placeholder)) &&
         info.includes('Messaggio ' + (i + 1)))) return 'custom';
 
-  const stopped = info.includes('Non hai risposto: lurk spento');
+  const stopped = restart !== null || info.includes(expired);
   const retries = [...panel.querySelectorAll('button')].filter(button =>
-    visible(button) && text(button) === 'Riattiva la modalità lurk');
+    visible(button) && text(button) === restartLabel);
   if (switches.length > 1 || (control && control.getAttribute('aria-checked') !== 'false')) return 'panel';
-  if (stopped ? retries.length !== 1 : retries.length > 0) return 'manual';
-  const action = stopped ? retries[0] : control;
+  if (restart) {
+    if (retries.some(button => button !== restart)) return 'manual';
+  } else if (retries.length !== (stopped ? 1 : 0)) return 'manual';
+  const action = restart || (stopped ? retries[0] : control);
   if (!visible(action) || action.matches(':disabled,[aria-disabled="true"]') ||
       (action.form && action.type !== 'button')) return 'panel';
   // Non aggirare una finestra di consenso che copre il pulsante.
-  action.scrollIntoView({ block: 'center', behavior: 'instant' });
+  if (!restart) action.scrollIntoView({ block: 'center', behavior: 'instant' });
   const r = action.getBoundingClientRect();
   const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
   if (!hit || !action.contains(hit) || location.href !== here || Date.now() - start > 15_000) return 'manual';
@@ -131,7 +151,10 @@ export async function checkAskell(page, auto = false) {
     }
     if (!pages.includes(page.url())) return result(null, 'Torna alla sezione lurk di Askell');
     if (enabled) await pauseEmbed(page).catch(() => false);
-    const decision = await page.evaluate(inspect, { allowed: pages, auto: enabled, waiting });
+    const decision = await page.evaluate(inspect, {
+      allowed: pages, auto: enabled, waiting, restartPending: awaitingRestart.has(page),
+    });
+    if (decision === 'active' || decision === 'offline') awaitingRestart.delete(page);
     switch (decision) {
       case 'offline': return result(false, 'Askelll offline');
       case 'active': return result(true, 'Lurk attivo');
@@ -144,6 +167,9 @@ export async function checkAskell(page, auto = false) {
       case 'custom': return result(true, 'Controlla i messaggi', 'Frasi predefinite non confermate. Nessun clic.');
       case 'restart':
       case 'start':
+        // Un solo tentativo per episodio. Il controllo successivo deve
+        // osservare il lurk attivo o la fine della diretta prima di riprovare.
+        if (decision === 'restart') awaitingRestart.add(page);
         lastAttempt.set(page, Date.now());
         return result(true, decision === 'restart' ? 'Riattivazione richiesta' : 'Attivazione richiesta');
       default: return result(null, 'Diretta da verificare', 'Stato di Askell non confermato.');

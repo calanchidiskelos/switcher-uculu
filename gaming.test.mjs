@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config, makeSlot, select, batch, selectForSlot } from './core.mjs';
-import { Gaming, compareBadges } from './gaming.mjs';
+import { Gaming, compareRewards } from './gaming.mjs';
 
 const start = Date.UTC(2026, 11, 13, 12);
 const minute = 60_000;
 const campaign = (game, reward, minutes = 30) => ({
-  game, reward, minutes, until: start + 120 * minute, href: '/directory/category/' + game,
+  game, reward, kind: 'badge', autoClaim: true, minutes, until: start + 120 * minute, href: '/directory/category/' + game,
 });
 const first = campaign('Gioco A', 'Apex Sigil', 30);
 const second = campaign('Gioco B', 'Gold Recap', 45);
@@ -196,12 +196,67 @@ test('Anche senza Discover lo scambio resta limitato a Twitch nello stesso profi
 test('Gaming conta una sola volta gli stemmi acquisiti anche in altri giochi o canali', () => {
   const list = [first, { ...second, reward: ' APEX\u200b  SIGIL ' }, second, third,
     { ...third, reward: 'Scaduto', until: start - minute }, { ...third, reward: 'Invalido', minutes: 0 }];
-  const summary = compareBadges(list, inventory(['apex sigil', 'RUNEscape santa hat', 'Estraneo'],
+  const summary = compareRewards(list, inventory(['apex sigil', 'RUNEscape santa hat', 'Estraneo'],
     [{ reward: 'Gold Recap', percent: 45 }]), start);
   assert.equal(summary.total, 3);
   assert.equal(summary.earned, 2);
   assert.equal(summary.remaining, 1);
   assert.deepEqual(summary.missing.map(c => [c.reward, c.percent]), [['Gold Recap', 45]]);
+});
+
+test('Discover cerca anche le emote, ignora i Drop di gioco e lascia invariati i dati degli stemmi per Telegram', async () => {
+  const {state,cycle,calls,gaming} = fixture();
+  state.list = [{...first,kind:'emote'},second,{...third,kind:'game'},{...third,kind:undefined}];
+  state.inventory = inventory([], [{reward:first.reward,percent:65}]);
+  assert.deepEqual(await cycle(),['canale_a','canale_b']);
+  const g=gaming.status;
+  assert.deepEqual(calls.games,[first.game,second.game]);
+  assert.deepEqual([g.total,g.earned,g.remaining,g.reward,g.game],[1,0,1,second.reward,second.game]);
+  assert.deepEqual([g.rewards.total,g.rewards.remaining,g.rewards.kind,g.rewards.progress],[2,2,'emote',65]);
+  state.inventory=inventory([first.reward,second.reward]);
+  state.now+=minute;
+  assert.deepEqual(await cycle(),[null,null]);
+  assert.equal(g.rewards.earned,2);
+  assert.equal(g.earned,1);
+  assert.equal(g.reward,null);
+  assert.equal(g.rewards.kind,undefined);
+  state.online=['alpha','beta'];
+  assert.deepEqual(await cycle(),['alpha','beta']);
+  assert.equal(g.rewards,null);
+});
+
+test('Emote al 100% in attesa di riscatto, nessuna nuova ricerca e nessun falso stemma', async () => {
+  const {state,cycle,calls,gaming}=fixture(false);
+  state.list=[{...first,kind:'emote',autoClaim:false}];
+  assert.deepEqual(await cycle(),['canale_a']);
+  assert.doesNotMatch(gaming.status.message,/automatic/i);
+  assert.equal(gaming.status.reward,null);
+  assert.equal(gaming.status.total,0);
+  state.inventory=inventory([],[{reward:first.reward,percent:100}]);
+  assert.deepEqual(await cycle(),[null]);
+  assert.deepEqual(gaming.status.rewards.pending,[first.reward]);
+  assert.equal(gaming.status.rewards.earned,0);
+  assert.equal(calls.games.length,1);
+  state.inventory=inventory([first.reward]);
+  assert.deepEqual(await cycle(),[null]);
+  assert.deepEqual(gaming.status.rewards.pending,[]);
+  assert.equal(gaming.status.rewards.earned,1);
+  state.inventory=new Error();
+  await cycle();
+  assert.equal(gaming.status.rewards,null);
+});
+
+test('Due livelli di emote della stessa campagna occupano una sola scheda', async () => {
+  const {state,cycle,gaming}=fixture();
+  const emote={...first,kind:'emote',campaignKey:'campagna'};
+  state.list=[emote,{...emote,reward:'Seconda',minutes:60},third];
+  state.channels.set(first.game,['canale_a','canale_b']);
+  assert.deepEqual(await cycle(),['canale_a','canale_c']);
+  state.online=['canale_a','canale_c'];
+  state.inventory=inventory([first.reward]);
+  assert.deepEqual(await cycle(),['canale_a','canale_c']);
+  assert.equal(gaming.status.rewards.reward,'Seconda');
+  assert.equal(gaming.status.rewards.earned,1);
 });
 
 test('Due liste con priorità attive non aprono campagne, inventario o directory', async () => {

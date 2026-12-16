@@ -22,18 +22,20 @@ function fixture(cards, options = {}) {
       const current = typeof cards === 'function' ? cards(area.scrollTop, time) : cards;
       const other = { ...visible, innerText: 'Altre ricompense',
         getBoundingClientRect: () => ({ top: 910 - area.scrollTop }) };
+      const active = x => x.active ?? x.text.includes('%');
       const main = {
         ...visible, parentElement: area,
-        innerText: [options.heading ?? header, ...current.filter(x => x.text.includes('%')).map(x => x.text),
-          history, ...current.filter(x => !x.text.includes('%') && !x.other).map(x => x.text),
+        innerText: [options.heading ?? header, ...current.filter(active).map(x => x.text),
+          history, ...current.filter(x => !active(x) && !x.other).map(x => x.text),
           ...(options.other ? [other.innerText, ...current.filter(x => x.other).map(x => x.text)] : [])].join('\n'),
         querySelectorAll: selector => selector === 'img' ? images :
           selector.startsWith('h1') ? [other] : options.busy ? [visible] : [],
       };
-      const images = current.map(({ text, hidden, check, extra }) => {
+      const images = current.map(({ text, hidden, check, extra, disabled }) => {
         const image = { ...visible, getClientRects: () => hidden ? [] : [1] };
         const wrap = { innerText: text, parentElement: main, querySelectorAll: selector =>
-          selector === 'img' ? (extra ? [image, image] : [image]) : check ? [visible] : [] };
+          selector === 'img' ? (extra ? [image, image] : [image]) :
+          (selector.startsWith('button:disabled') ? disabled : check) ? [visible] : [] };
         image.parentElement = wrap;
         return image;
       });
@@ -75,6 +77,38 @@ test('Inventario mantiene le percentuali separate dai riscatti anche al 100%', a
     earned: [],
     progress: [{ reward: 'Common', percent: 10 }, { reward: 'Rare', percent: 5 }, { reward: 'Seconda icona', percent: 100 },
       { reward: 'Terza icona', percent: 0.5 }],
+  });
+});
+
+test('Le emote della cronologia richiedono una data o una conferma di riscatto', async () => {
+  const { page } = fixture([
+    { text: 'Emote\nGattoBlu', check: true }, { text: 'Emote di Twitch\nGattoVerde\nRiscattata' },
+    { text: 'Un’ora fa\nEmote Twitch\nGattoViola' }, { text: 'Ieri\n1\nGattoRosa\nEmote' },
+    { text: 'Emote\nSenza conferma' }, { text: 'Emote\nSolo progressi\nRiscattata', active: true },
+    { text: 'Emote\nDa riscuotere\nRiscuoti ora', check: true },
+    { text: 'Ieri\nEmote\nNon collegata\nCollega account' },
+  ]);
+  assert.deepEqual(await readGamingInventory(page), {
+    earned: ['GattoBlu', 'GattoVerde', 'GattoViola', 'GattoRosa'], progress: [],
+  });
+});
+
+test('Le emote pronte al riscatto rimangono in avanzamento al 100% senza interazioni', async () => {
+  const { page } = fixture([
+    claimed('Stemma dorato'),
+    { text: 'Emote\nPrima\nRiscuoti ora', active: true },
+    { text: 'Emote di Twitch\nSeconda\nRiscatta', active: true },
+    { text: 'Terza\n100% di 1 ora\nRiscatta ora' },
+    { text: 'Emote\nQuarta\n45% di 2 ore\nRiscuoti', disabled: true },
+    { text: 'Emote\nQuinta\nRiscuoti', active: true, disabled: true },
+    { text: 'Emote\nSesta\nRiscatta\nCollega account', active: true },
+    { text: 'Emote\nSettima\nRiscuoti con un abbonamento', active: true },
+  ]);
+  assert.deepEqual(await readGamingInventory(page, ['Stemma dorato', 'Prima', 'Seconda', 'Terza', 'Quarta']), {
+    earned: ['Stemma dorato'], progress: [
+      { reward: 'Prima', percent: 100 }, { reward: 'Seconda', percent: 100 },
+      { reward: 'Terza', percent: 100 }, { reward: 'Quarta', percent: 45 },
+    ],
   });
 });
 

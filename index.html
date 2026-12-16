@@ -194,18 +194,20 @@ dialog::backdrop{background:#040709cb;backdrop-filter:blur(3px)}
         <button id="stop-session" type="button" disabled hidden>Ferma le attività</button>
       </div>
     </div>
-    <p class="muted">Puoi già modificare le liste. Con Discover attivo, ogni scheda Twitch cerca prima nella propria lista, poi tra gli stemmi Twitch Gaming mancanti, quindi nell’altra lista e infine sceglie una diretta casuale di qualsiasi categoria, anche senza Drop. Su Kick, Discover cerca i Drop nella categoria scelta. Askell può inviare le frasi predefinite del canale quando la diretta è attiva.</p>
+    <p class="muted">Con Discover attivo, ogni scheda Twitch cerca prima nella propria lista, poi gli stemmi e le emote di Twitch Gaming che ti mancano, quindi nell’altra lista e infine sceglie una diretta casuale di qualsiasi categoria, anche senza Drop. Su Kick, Discover cerca i Drop nella categoria scelta. Askell può inviare le frasi predefinite del canale quando la diretta è attiva.</p>
   </section>
   <p id="notice" role="status"></p>
   <section id="cards" aria-label="Profili"></section>
   <section id="gaming" aria-labelledby="gaming-title" hidden>
     <div>
-      <h2 id="gaming-title">Twitch Gaming · Stemmi da visione</h2>
-      <p class="muted">Dopo i canali prioritari, Discover cerca le campagne attive con stemmi che ti mancano e che puoi ottenere con la sola visione.</p>
+      <h2 id="gaming-title">Twitch Gaming · Stemmi ed emote</h2>
+      <p class="muted">Dopo i canali prioritari, Discover cerca solo premi di Twitch Gaming ottenibili guardando le dirette. Sono esclusi i premi di gioco.</p>
+      <p id="gaming-breakdown" class="muted" hidden></p>
       <p id="gaming-message" role="status"></p>
+      <p id="gaming-pending" class="warn" hidden></p>
       <p id="gaming-checked" class="muted"></p>
     </div>
-    <ul id="gaming-counts" aria-label="Stemmi da visione delle campagne attive">
+    <ul id="gaming-counts" aria-label="Premi da visione delle campagne Twitch Gaming attive">
       <li><strong id="gaming-total">—</strong>Totali</li>
       <li><strong id="gaming-earned">—</strong>Ottenuti</li>
       <li><strong id="gaming-remaining">—</strong>Mancanti</li>
@@ -213,7 +215,7 @@ dialog::backdrop{background:#040709cb;backdrop-filter:blur(3px)}
     <div id="gaming-detail" hidden>
       <p id="gaming-reward"></p>
       <div id="gaming-progress" hidden>
-        <progress id="gaming-bar" max="100" aria-label="Progresso dello stemma da visione"></progress>
+        <progress id="gaming-bar" max="100" aria-label="Progresso del premio da visione"></progress>
         <span id="gaming-percent"></span>
       </div>
     </div>
@@ -393,19 +395,27 @@ function renderGaming(data,stale) {
   const enabled=hasGaming(data);
   byId('gaming').hidden=!enabled;
   if(!enabled) return;
-  const g=data.gaming;
+  const badges=data.gaming;
+  const g=badges.rewards||badges;
   const text=value=>typeof value==='string'?value.trim():'';
-  const checkedAt=text(g.checkedAt);
+  const checkedAt=text(badges.checkedAt);
   const checked=Number.isFinite(Date.parse(checkedAt));
   const when=byId('gaming-checked');
   when.className=stale?'warn':'muted';
   when.replaceChildren(stale?'Dati non aggiornati · ':'',checked?'Ultimo controllo · ':'',timestamp(checkedAt));
-  setLabel(byId('gaming-message'),text(g.message)||(checked?'Stato degli stemmi non disponibile.':'In attesa della verifica delle campagne.'));
+  setLabel(byId('gaming-message'),text(badges.message)||(checked?'Stato dei premi non disponibile.':'In attesa della verifica delle campagne.'));
+  const breakdown=byId('gaming-breakdown');
+  breakdown.hidden=!badges.rewards;
+  if(!breakdown.hidden) setLabel(breakdown,'Stemmi riscossi '+badges.earned+'/'+badges.total+' · Emote riscosse '+(g.earned-badges.earned)+'/'+(g.total-badges.total));
+  const pending=byId('gaming-pending');
+  pending.hidden=!g.pending?.length;
+  if(!pending.hidden) setLabel(pending,'Emote al 100% · Verifica il riscatto nell’inventario Twitch · '+g.pending.join(', '));
   for(const key of ['total','earned','remaining']) {
     const n=g[key];
     setLabel(byId('gaming-'+key),Number.isSafeInteger(n)&&n>=0?n.toLocaleString('it-IT'):'—');
   }
-  const detail=[text(g.game),text(g.reward),text(g.slot)].filter(Boolean).join(' · ');
+  const type=g.kind==='emote'?'Emote':g.kind==='badge'?'Stemma':'';
+  const detail=[type,text(g.reward),text(g.game),text(g.slot)].filter(Boolean).join(' · ');
   const progress=Number.isFinite(g.progress)&&g.progress>=0&&g.progress<=100;
   byId('gaming-detail').hidden=!detail&&!progress;
   byId('gaming-reward').hidden=!detail;
@@ -615,7 +625,7 @@ byId('cancel').addEventListener('click',closeEditor);
 function toggleCategory() {
   const twitch=draft?.platform==='twitch';
   const order=discover.checked?
-    'Prima questa lista, poi gli stemmi Twitch Gaming, quindi l’altra lista e infine una diretta casuale di qualsiasi categoria, anche senza Drop.':
+    'Prima questa lista, poi gli stemmi e le emote di Twitch Gaming, quindi l’altra lista e infine una diretta casuale di qualsiasi categoria, anche senza Drop.':
     'Con Discover disattivato, la scheda cerca solo in questa lista e poi nell’altra lista Twitch dello stesso profilo.';
   setLabel(byId('priority-info'),twitch?
     order+' L’altra scheda conserva la sua prima scelta. Usa le frecce per ordinare i canali.':
@@ -625,9 +635,9 @@ function toggleCategory() {
   category.required=!twitch;
   if(twitch) discover.removeAttribute('aria-controls');
   else discover.setAttribute('aria-controls','category-box');
-  setLabel(byId('discover-label'),twitch?'Discover · Stemmi e dirette casuali':'Discover · Solo Drop');
+  setLabel(byId('discover-label'),twitch?'Discover · Stemmi, emote e dirette casuali':'Discover · Solo Drop');
   setLabel(byId('discover-info'),twitch?
-    'Attiva la ricerca degli stemmi da sola visione che ti mancano e, come ultima alternativa, una diretta casuale.':
+    'Cerca gli stemmi e le emote di Twitch Gaming che richiedono solo tempo di visione. Come ultima alternativa sceglie una diretta casuale.':
     'Se la lista non offre dirette disponibili, cerca nella categoria solo canali con Drop segnalati.');
 }
 discover.addEventListener('change',()=>{

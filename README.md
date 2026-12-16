@@ -9,7 +9,7 @@ Questa copia del 14 dicembre 2026 contiene i sorgenti, il pannello, i servizi ut
 Ogni scheda Twitch segue questo ordine di priorità.
 
 1. Canali della propria lista.
-2. Campagne Twitch Gaming con stemmi da visione ancora da ottenere.
+2. Campagne Twitch Gaming con stemmi ed emote ancora da ottenere mediante la sola visione.
 3. Un canale libero dell’altra lista, rispettando la prima scelta dell’altra scheda.
 4. Una diretta casuale quando Discover è attivo.
 
