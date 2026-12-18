@@ -9,9 +9,10 @@ const description = 'Watch to redeem Dec 8, 2026, 3:00 AM – Dec 18, 2026, 6:00
 const card = name => ['/' + name, '/' + name, directory];
 const sample = {
   path: directory + '/drops', heading: category, localNow: Date.UTC(2026, 11, 12),
-  groups: [{ description, links: [...card('Alpha'), ...card('Beta'), ...card('alpha')] }],
+  groups: [{ title:'Demo', description, links: [...card('Alpha'), ...card('Beta'), ...card('alpha')] }],
 };
 const check = changes => eligibleKickChannels({ ...sample, ...changes }, category, ['alpha']);
+const italian = 'Watch to redeem 18 nov 2026, 02:00 – 31 dic 2026, 15:00 Visualizza i dettagli drop';
 
 test('Kick Drops interseca le schede della campagna con le live candidate e rimuove duplicati', () => {
   assert.deepEqual(check({}), ['alpha']);
@@ -33,6 +34,26 @@ test('Kick Drops rifiuta campagne future, scadute e date illeggibili', () => {
   }
 });
 
+test('La directory italiana usa il formato 24 ore e può combinare due lingue', () => {
+  const start = Date.UTC(2026,10,18,2), end = Date.UTC(2026,11,31,15);
+  const checkAt = (localNow, description=italian) =>
+    check({localNow, groups:[{description,links:['/alpha',...card('alpha')]}]});
+  assert.deepEqual(checkAt(start-1),[]);
+  assert.deepEqual(checkAt(start),['alpha']);
+  assert.deepEqual(checkAt(end-1),['alpha']);
+  assert.deepEqual(checkAt(end),[]);
+  assert.deepEqual(checkAt(end,italian.replace('31 dic 2026, 15:00','1 gen 2027, 01:00')
+    .replace('Watch to redeem','Guarda per riscattare')),['alpha']);
+  assert.deepEqual(checkAt(start,italian.replace('Visualizza i dettagli drop','View Drops details')),['alpha']);
+  assert.deepEqual(checkAt(sample.localNow,description.replace('View Drops details','Visualizza i dettagli Drop')),['alpha']);
+  for (const invalid of ['31 nov 2026, 02:00','18 nov 2026, 24:00','18 nov 2026, 02:60','18 xyz 2026, 02:00']) {
+    assert.deepEqual(checkAt(sample.localNow,italian.replace('18 nov 2026, 02:00',invalid)),[]);
+  }
+  for (const type of ['Abbonati per riscattare','Pay to redeem','Drops enabled']) {
+    assert.deepEqual(checkAt(sample.localNow,italian.replace('Watch to redeem',type)),[]);
+  }
+});
+
 test('Kick Drops non usa titoli, badge generici, testo del canale o schede ambigue', () => {
   for (const bad of ['Drops', 'Verified', 'DROPS ENABLED 24/7', 'Badge', 'LIVE ' + description, 'Watch to redeem']) {
     assert.deepEqual(check({ groups: [{ description: bad, links: card('alpha') }] }), []);
@@ -47,11 +68,16 @@ test('Kick Drops non usa titoli, badge generici, testo del canale o schede ambig
   ] }), []);
 });
 
+const inventory = 'https://kick.com/drops/campaigns';
+const visibleOffer = (game=category,title='Demo',dates='Dec 8, 2026, 3:00 AM – Dec 18, 2026, 6:00 PM',state='35%') =>
+  ['Drops & Rewards','Campaigns',game,'1 active drop','Watch to redeem',title,dates,
+   'Participate','Available Rewards','Badge','Example',state,'More details'].join('\n');
 function mockDirectory(snapshot, redirected = false) {
   const visits = [];
   return {
     visits,
     async goto(url) { visits.push(url); return { ok: () => true }; },
+    async waitForTimeout() {},
     url() { return redirected ? 'https://kick.com/login' : visits.at(-1); },
     locator() {
       return {
@@ -59,7 +85,7 @@ function mockDirectory(snapshot, redirected = false) {
         evaluateAll: async () => [directory, directory + '/drops', '/alpha', '/category/../alpha', '//example.net/'],
       };
     },
-    async evaluate() { return snapshot; },
+    async evaluate() { return this.url()===inventory ? visibleOffer() : snapshot; },
   };
 }
 
@@ -68,12 +94,31 @@ test('Kick Drops visita soltanto directory e non naviga se mancano i candidati',
   assert.deepEqual(await kickRewards(page, category, []), []);
   assert.deepEqual(page.visits, []);
   assert.deepEqual(await kickRewards(page, category, ['alpha']), ['alpha']);
-  assert.deepEqual(page.visits, ['https://kick.com/category/special-events/drops']);
+  assert.deepEqual(page.visits, ['https://kick.com/category/special-events/drops',inventory]);
   const all = mockDirectory(sample);
   assert.deepEqual(await kickRewards(all, '', ['alpha']), ['alpha']);
-  assert.deepEqual(all.visits, ['https://kick.com/drops/campaigns', 'https://kick.com/category/special-events/drops']);
+  assert.deepEqual(all.visits, [inventory, 'https://kick.com/category/special-events/drops',inventory]);
   assert.deepEqual(await kickRewards(mockDirectory(sample, true), category, ['alpha']), []);
   assert.deepEqual(await kickRewards({ async goto() { throw new Error('offline'); } }, category, ['alpha']), []);
+});
+
+test('La campagna Sunset Drop può caricare i canali dopo il titolo, senza ricaricare la pagina', async () => {
+  const name='Grand Theft Auto VI (GTA)', dir='/category/grand-theft-auto-vi';
+  const page=mockDirectory();
+  let reads=0;
+  const prompt = state=>visibleOffer(name,'Sunset Drop','18 nov 2026, 02:00 - 31 dic 2026, 15:00',state);
+  let state='25%';
+  page.evaluate=async()=>page.url()===inventory?prompt(state):({
+    heading:name, path:dir+'/drops',localNow:Date.UTC(2026,11,17,10),
+    groups:++reads===1?[]:[{title:'Sunset Drop',description:italian,links:['/alpha','/alpha','/alpha',dir]}]
+  });
+  assert.deepEqual(await kickRewards(page,name,['alpha','beta']),['alpha']);
+  assert.equal(reads,2);
+  assert.deepEqual(page.visits,['https://kick.com'+dir+'/drops',inventory]);
+  state='Riscattato';
+  assert.deepEqual(await kickRewards(page,name,['alpha']),[]);
+  assert.deepEqual(await kickRewards(page,name,['beta']),[]);
+  assert.ok(reads<=14);
 });
 
 test('Kick Drops legge la testata della campagna separatamente dai titoli delle dirette', async () => {
@@ -89,13 +134,19 @@ test('Kick Drops legge la testata della campagna separatamente dai titoli delle 
     ...element, parentElement: box, innerText: 'Demo ' + description,
     querySelectorAll: selector => selector === 'h2' ? [campaign] : [],
   };
-  page.evaluate = fn => runInNewContext('(' + fn.toString() + ')()', {
+  page.evaluate = fn => page.url()===inventory
+    ? visibleOffer(category,'Demo',campaign.parentElement.innerText.includes('18 nov')?'18 nov 2026, 02:00 - 31 dic 2026, 15:00':undefined)
+    : runInNewContext('(' + fn.toString() + ')()', {
     location: new URL(page.url()),
     document: { querySelector: () => heading, querySelectorAll: () => [campaign] },
     getComputedStyle: () => ({ visibility: 'visible' }),
     Date: class extends Date { constructor() { super(sample.localNow); } getTimezoneOffset() { return 0; } },
   });
   assert.deepEqual(await kickRewards(page, category, ['alpha']), ['alpha']);
+  campaign.parentElement.innerText = 'Demo ' + italian;
+  assert.deepEqual(await kickRewards(page, category, ['alpha']), ['alpha']);
+  campaign.parentElement.innerText = 'Demo ' + italian.replace('Watch to redeem','Subscribe to redeem');
+  assert.deepEqual(await kickRewards(page, category, ['alpha']), []);
   campaign.parentElement.innerText = 'Demo';
   assert.deepEqual(await kickRewards(page, category, ['alpha']), []);
 });

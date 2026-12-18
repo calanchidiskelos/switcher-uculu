@@ -38,7 +38,21 @@ export function makeSlot(spec) {
 
 // Condivide lo stesso controllo tra profili. Un errore non equivale a offline.
 export function batch(slots, clients) {
-  const queries = new Map(), categories = new Map();
+  const queries = new Map(), categories = new Map(), streams = new Map();
+  // Discover e la scelta senza Drop condividono la stessa risposta delle live.
+  function pool(platform,category) {
+    const key=platform+'|'+category;
+    if(!streams.has(key)) streams.set(key,clients[platform].categories(category));
+    return streams.get(key);
+  }
+  async function discover(platform,category) {
+    const client=clients[platform];
+    if(!client.verify) return client.discover(category);
+    const names=await pool(platform,category);
+    if(!names.length) return [];
+    const eligible=new Set(await client.verify(category,names));
+    return names.filter(n=>eligible.has(n));
+  }
   let openPool;
   return {
     async live(platform) {
@@ -56,9 +70,12 @@ export function batch(slots, clients) {
       // Solo l'ultima scelta Twitch usa la directory senza filtro di gioco o Drop.
       return openPool??=clients.twitch.categories('');
     },
+    async openKick(category) {
+      return clients.kick?.categories ? pool('kick',category) : [];
+    },
     async discover(platform,category) {
       const key = platform+'|'+category;
-      if (!categories.has(key)) categories.set(key,clients[platform].discover(category));
+      if (!categories.has(key)) categories.set(key,discover(platform,category));
       return categories.get(key);
     }
   };
@@ -85,7 +102,7 @@ export async function select(slot, api, now=Date.now(), random=Math.random, occu
   if (spec.fallback!==null) {
     const pool = (await api.discover(spec.platform,spec.fallback)).filter(
       name=>validName(spec.platform,name) && allowed(name) && !spec.channels.includes(name));
-    if (status.source==='fallback' && online.has(status.target) && pool.includes(status.target))
+    if ((status.source==='fallback'||spec.platform==='kick') && online.has(status.target) && pool.includes(status.target))
       return {target:status.target,source:'fallback',live};
     const target = draw(pool,recent,now,random);
     if (target) return {target,source:'fallback',live};
@@ -115,7 +132,23 @@ export async function selectForSlot(slot, slots, api, badges, occupied, now=Date
     const live = await api.live('twitch');
     choice = {target:null,source:null,live:spec.channels.filter(n=>live.has(n))};
   }
-  if (choice.target || !twitch) return choice;
+  if (choice.target) return choice;
+  if (!twitch) {
+    if (spec.platform!=='kick'||spec.fallback===null||!api.openKick) return choice;
+    const allowed=n=>validName('kick',n) && !reserved.has(n) && !own.has(n) && !(slot.cooldown.get(n)>now);
+    const current=slot.status.target;
+    // Prima la categoria configurata anche senza premi, poi le altre live.
+    // Non cambiare canale ad ogni controllo se la scelta è ancora valida.
+    for (const category of spec.fallback ? [spec.fallback,''] : ['']) {
+      const pool=(await api.openKick(category)).filter(allowed);
+      if (!pool.length) continue;
+      const target=pool.includes(current)?current:draw(pool,slot.recent,now,random);
+      return {...choice,target,source:category?'category':'open'};
+    }
+    // Il monitor n8n tratta la normale attesa come uno stato regolare. Se
+    // anche la ricerca globale è vuota, segnala il problema sullo slot Kick.
+    return {...choice,error:'Kick non ha trovato una diretta disponibile nella categoria o nel resto del sito. Riprovo al prossimo controllo.'};
+  }
 
   const online = await api.live('twitch');
   const busy = new Set(occupied);

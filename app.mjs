@@ -63,12 +63,7 @@ function configure() {
     clients[platform]={
       live:raw.live,
       categories:raw.discover,
-      async discover(category) {
-        const pool=await raw.discover(category);
-        if(!pool.length) return [];
-        const eligible=await players.verify(platform,category,pool);
-        return pool.filter(n=>eligible.includes(n));
-      }
+      verify:(category,pool)=>players.verify(platform,category,pool)
     };
   }
 }
@@ -81,7 +76,7 @@ function snapshot() {
     existingProfile:existing?'Ivan':null,browserState:players.phase,browserMessage:players.message,appsReady:appsReady(),
     // Mantiene le due origini pubbliche del monitor n8n e precisa la scelta per il pannello.
     intervalSeconds:demo?10:settings.intervalSeconds,profiles:all.map(({status})=>{
-      if(status.source==='open') return {...status,source:'fallback',selection:'open'};
+      if(status.source==='open'||status.source==='category') return {...status,source:'fallback',selection:status.source};
       if(status.source==='shared') return {...status,source:'priority',selection:'shared'};
       return status;
     }),events};
@@ -222,12 +217,13 @@ async function scan() {
           : decision.target ? (demo?'Simulazione':'Diretta disponibile') : 'Nessuna diretta idonea';
         if(old.target!==decision.target || !decision.target) delete status.playback;
         const keepVideoState=old.target===decision.target && status.playback && state==='Diretta selezionata';
-        Object.assign(status,decision,{state:keepVideoState?old.state:state,error:null});
-        if(old.target!==status.target || old.source!==status.source || old.error || !old.checkedAt)
-          log(slot,status.target?({priority:'Priorità',shared:'Dall’altra lista',open:'Discover casuale',fallback:'Drop segnalati'}[status.source]+' · '+status.target):state);
+        const error=watch && state==='Nessuna diretta idonea' ? decision.error??null : null;
+        Object.assign(status,decision,{state:keepVideoState?old.state:state,error});
+        if(old.target!==status.target || old.source!==status.source || old.error!==error || !old.checkedAt)
+          log(slot,status.target?({priority:'Priorità',shared:'Dall’altra lista',open:'Discover casuale',category:'Diretta nella categoria',fallback:'Drop segnalati'}[status.source]+' · '+status.target):error||state);
       } catch(e) {
         delete status.playback;
-        if(['fallback','shared','open'].includes(status.source)) {
+        if(['fallback','shared','open','category'].includes(status.source)) {
           if(watch && !stopping) await players.point(slot,null).catch(()=>{});
           Object.assign(status,{source:null,target:null});
         }

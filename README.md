@@ -2,7 +2,7 @@
 
 Switcher gestisce due dirette Twitch, una diretta Kick e il riquadro di Askell nel profilo Chrome **Ivan**. In modalità **Solo pannello**, le dirette lavorano in background. Il pannello locale resta aperto su [127.0.0.1:17841](http://127.0.0.1:17841/).
 
-Questa copia del 14 dicembre 2026 contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
+Questa copia del 18 dicembre 2026 contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
 
 ## Selezione delle dirette
 
@@ -13,7 +13,13 @@ Ogni scheda Twitch segue questo ordine di priorità.
 3. Un canale libero dell’altra lista, rispettando la prima scelta dell’altra scheda.
 4. Una diretta casuale quando Discover è attivo.
 
-Solo nella ricerca casuale, entrambe le schede escludono per un’ora le dirette con errore Twitch #3 confermato a video fermo o con i tentativi di ricarica esauriti. Kick mantiene la sua categoria. I pulsanti per i cookie, le conferme sui contenuti, la modalità Askell e il controllo orario delle risorse sono descritti nella [guida operativa](GUIDA.md).
+Solo nella ricerca casuale, entrambe le schede escludono per un’ora le dirette con errore Twitch #3 confermato a video fermo o con i tentativi di ricarica esauriti.
+
+Su **Kick**, Switcher controlla prima la lista. Se attivi **Discover · Priorità ai Drop**, cerca nella categoria scelta una diretta con Drop da visione ancora da ottenere. In assenza di premi utili, mantiene la categoria e sceglie una diretta anche senza Drop. Se la categoria è vuota, estende la ricerca a tutto Kick. Con Discover disattivato usa solo la lista.
+
+Switcher preferisce **360p** per entrambe le dirette Twitch e per Kick. Il pannello mostra la risoluzione effettiva rilevata dal lettore. Se 360p manca, Switcher sceglie la risoluzione inferiore più vicina oppure la più bassa disponibile se sono tutte superiori. Il video incorporato di Askell resta escluso da questo controllo.
+
+La [guida operativa](GUIDA.md) descrive i controlli dei lettori, le conferme sui contenuti, la modalità Askell e il monitoraggio delle risorse.
 
 ## Ripristino su Ubuntu
 

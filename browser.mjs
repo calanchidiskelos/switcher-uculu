@@ -1,4 +1,5 @@
 import {bases,validName} from './core.mjs';
+import {checkQuality} from './quality.mjs';
 
 export function channelAt(platform,raw) {
   try {
@@ -68,6 +69,10 @@ export function videoStatus({platform,name,points,randomDiscover=false}) {
   const time=v.currentTime;
   const sample={...info,state:v.readyState<3?'Caricamento':'In riproduzione',check:true,time};
   if(v.readyState>=3 && !v.seeking && v.playbackRate>0 && Number.isFinite(time)) {
+    if(Number.isInteger(v.videoHeight) && v.videoHeight>0 && v.videoHeight<=8640) {
+      sample.height=v.videoHeight;
+      sample.document=performance.timeOrigin;
+    }
     // Legge l'intervallo realmente riprodotto che contiene il punto attuale.
     // Un salto a un punto non visto crea un intervallo distinto.
     const ranges=v.played;
@@ -225,6 +230,15 @@ export class Players {
     }
     if(result.check && now-health.since>=60000) return 'Player bloccato, limite tentativi';
     if(result.check && now-health.since>20000) return 'Verifica riproduzione';
+    if(result.height && !result.classification && !result.unavailable && (!result.cookieBanner||result.cookieBanner==='absent')) {
+      const current=()=>linked() && this.health.get(spec.id)===health && this.pages.get(spec.id)===page &&
+        !page.isClosed() && slot.spec===spec && status.target===target && !status.error &&
+        channelAt(spec.platform,page.url())===target;
+      const params={platform:spec.platform,name:target,epoch:result.document,measured:result.height};
+      const quality=await checkQuality(page,health,params,current).catch(()=>null);
+      if(!current())return 'Verifica riproduzione';
+      if(quality && playback && status.playback===playback)playback.quality=quality;
+    }
     if(result.state==='In riproduzione' && !playback) return 'Verifica riproduzione';
     return result.state;
   }

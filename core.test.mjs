@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { batch, config, makeSlot, select, validName } from './core.mjs';
+import { batch, config, makeSlot, select, selectForSlot, validName } from './core.mjs';
 
 const twitch = { profile: 'uno', platform: 'twitch', channels: ['alpha', 'beta'] };
 const kick = { profile: 'uno', platform: 'kick', channels: ['demo-tv'] };
@@ -142,4 +142,55 @@ test('Un errore API non significa offline e lascia invariata la scelta corrente'
   await assert.rejects(select(slot, failed), error);
   assert.equal(slot.status.target, 'beta');
   assert.equal((await select(slot, mockApi(['alpha']))).target, 'alpha');
+});
+
+test('Kick rispetta lista, Drop, categoria, poi tutto il sito. Riusa la categoria una volta per ciclo',async()=>{
+  const slots=slotsOf({...kick,fallback:'Gioco'});
+  const [slot]=slots, calls=[];
+  let live=[], local=[], eligible=[], global=['altrove'];
+  const client={
+    live:async()=>live,
+    categories:async category=>{calls.push(category);return category?local:global;},
+    verify:async()=>eligible
+  };
+  const check=async (occupied=[])=>{
+    const result=await selectForSlot(slot,slots,batch(slots,{kick:client}),null,new Set(occupied),100,()=>0);
+    Object.assign(slot.status,result);
+    return [result.target,result.source];
+  };
+  assert.deepEqual(await check(),['altrove','open']);
+  assert.deepEqual(calls.splice(0),['Gioco','']);
+  local=['locale','premio'];
+  assert.deepEqual(await check(),['locale','category']);
+  assert.deepEqual(calls.splice(0),['Gioco']);
+  local.reverse();
+  assert.deepEqual(await check(),['locale','category']);
+  eligible=['premio','estraneo'];
+  assert.deepEqual(await check(),['premio','fallback']);
+  eligible=[];
+  assert.deepEqual(await check(),['premio','category']);
+  live=['demo-tv'];
+  calls.length=0;
+  assert.deepEqual(await check(),['demo-tv','priority']);
+  assert.deepEqual(calls,[]);
+  live=[];
+  slot.cooldown.set('premio',101);
+  local.push('login','demo-tv','../no');
+  assert.deepEqual(await check(['locale']),['altrove','open']);
+  global=[];
+  const empty=await selectForSlot(slot,slots,batch(slots,{kick:client}),null,new Set(['locale']),100);
+  assert.equal(empty.target,null);
+  assert.match(empty.error,/Kick/);
+  slot.spec.fallback=null;
+  calls.length=0;
+  const off=await selectForSlot(slot,slots,batch(slots,{kick:client}),null,new Set(),100);
+  assert.deepEqual(off,{target:null,source:null,live:[]});
+  assert.deepEqual(calls,[]);
+});
+
+test('Kick non copre gli errori API con una ricerca globale',async()=>{
+  const slots=slotsOf({...kick,fallback:'Gioco'});
+  const api=batch(slots,{kick:{live:async()=>[],verify:async()=>[],
+    categories:async category=>{if(category) throw Error('Errore di rete');return ['altrove'];}}});
+  await assert.rejects(selectForSlot(slots[0],slots,api,null,new Set()),/Errore di rete/);
 });

@@ -194,7 +194,7 @@ dialog::backdrop{background:#040709cb;backdrop-filter:blur(3px)}
         <button id="stop-session" type="button" disabled hidden>Ferma le attività</button>
       </div>
     </div>
-    <p class="muted">Con Discover attivo, ogni scheda Twitch cerca prima nella propria lista, poi gli stemmi e le emote di Twitch Gaming che ti mancano, quindi nell’altra lista e infine sceglie una diretta casuale di qualsiasi categoria, anche senza Drop. Su Kick, Discover cerca i Drop nella categoria scelta. Askell può inviare le frasi predefinite del canale quando la diretta è attiva.</p>
+    <p class="muted">Con Discover attivo, ogni scheda Twitch cerca prima nella propria lista, poi gli stemmi e le emote di Twitch Gaming che ti mancano, quindi nell’altra lista e infine sceglie una diretta casuale di qualsiasi categoria, anche senza Drop. Su Kick, dopo la lista, Discover cerca nella categoria scelta prima le dirette con Drop disponibili e poi le altre. Se la categoria è vuota, cerca su tutto Kick. Askell può inviare le frasi predefinite del canale quando la diretta è attiva.</p>
   </section>
   <p id="notice" role="status"></p>
   <section id="cards" aria-label="Profili"></section>
@@ -253,8 +253,8 @@ dialog::backdrop{background:#040709cb;backdrop-filter:blur(3px)}
       <ol id="queue" aria-label="Canali in ordine di priorità"></ol>
       <p class="sr" id="queue-change" role="status"></p>
       <div class="option">
-        <label class="choice"><input type="checkbox" id="discover" aria-describedby="discover-info" aria-controls="category-box"><span id="discover-label">Discover · Solo Drop</span></label>
-        <p id="discover-info" class="muted">Se la lista non offre dirette disponibili, cerca nella categoria solo canali con Drop segnalati.</p>
+        <label class="choice"><input type="checkbox" id="discover" aria-describedby="discover-info" aria-controls="category-box"><span id="discover-label">Discover · Priorità ai Drop</span></label>
+        <p id="discover-info" class="muted">Dopo la lista, cerca prima nella categoria scelta e poi in qualsiasi categoria.</p>
         <div id="category-box" hidden>
           <label for="category">Nome esatto della categoria</label>
           <input type="text" id="category" class="input" maxlength="80" autocomplete="off" required>
@@ -329,7 +329,9 @@ function card(p,stale,demo,gaming,panelOnly) {
   const main=element('div');
   const source=askell?'Lurk':
     platform==='twitch'&&p.selection==='shared'?'Dall’altra lista':
-    platform==='twitch'&&p.selection==='open'?'Discover casuale':
+    p.selection==='open'?'Discover casuale':
+    platform==='kick'&&p.selection==='category'?'Discover · Categoria':
+    platform==='kick'&&p.source==='fallback'?'Discover · Drop':
     p.source==='fallback'?(gaming&&platform==='twitch'?'Discover · Twitch Gaming':'Alternativa'):
     p.source==='priority'?'Priorità':'Canale';
   main.append(element('p',issue?'Ultima selezione':source,'label'));
@@ -340,6 +342,16 @@ function card(p,stale,demo,gaming,panelOnly) {
     askell?'askelll · Offline':platform==='twitch'?'In attesa':'Nessun canale selezionato';
   main.append(title,element('p',p.state,'state '+(issue?'muted':p.target?'ok':'muted')));
   const video=p.playback;
+  const quality=video?.quality;
+  if((platform==='twitch'||platform==='kick')&&active&&p.target&&!p.standby&&p.state==='In riproduzione'&&
+     Number.isInteger(quality?.height)&&quality.height>0&&quality.height<=8640) {
+    const height=quality.height;
+    const fallback=quality.code==='fallback' && quality.choice===height;
+    const detail=height===360?'':fallback?' · 360p assente':' · obiettivo 360p';
+    const line=element('p','Video '+height+'p'+detail,'playback');
+    line.title='Risoluzione effettiva del video. Switcher preferisce 360p, poi la qualità inferiore più vicina. Se sono tutte superiori, sceglie la più bassa.';
+    main.append(line);
+  }
   if(panelOnly&&!askell&&active&&p.target&&!p.standby&&Number.isFinite(video?.seconds)&&video.seconds>=1&&
       typeof video.checkedAt==='string'&&Number.isFinite(Date.parse(video.checkedAt))) {
     const note=element('p','Video avanzato di '+videoDuration(video.seconds),'playback');
@@ -635,10 +647,10 @@ function toggleCategory() {
   category.required=!twitch;
   if(twitch) discover.removeAttribute('aria-controls');
   else discover.setAttribute('aria-controls','category-box');
-  setLabel(byId('discover-label'),twitch?'Discover · Stemmi, emote e dirette casuali':'Discover · Solo Drop');
+  setLabel(byId('discover-label'),twitch?'Discover · Stemmi, emote e dirette casuali':'Discover · Priorità ai Drop');
   setLabel(byId('discover-info'),twitch?
     'Cerca gli stemmi e le emote di Twitch Gaming che richiedono solo tempo di visione. Come ultima alternativa sceglie una diretta casuale.':
-    'Se la lista non offre dirette disponibili, cerca nella categoria solo canali con Drop segnalati.');
+    'Dopo la lista, cerca nella categoria prima i Drop ancora disponibili, poi una diretta anche senza Drop. Se non ne trova, cerca in qualsiasi categoria. Disattiva Discover per usare solo la lista.');
 }
 discover.addEventListener('change',()=>{
   toggleCategory();
