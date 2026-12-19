@@ -40,7 +40,7 @@ test('Bot errato e webhook esistente non vengono usati',async()=>{
 test('Nessuna prova, anche con memoria vuota, persa o riavvio di n8n',()=>{
   const workflow=makeFlow(readFileSync(new URL('./alerts.js',import.meta.url),'utf8'),'123','credential01','flow01');
   assert.doesNotMatch(JSON.stringify(workflow),/accessToken|api\.telegram\.org|BotFather|provaCompletata|Test riuscito|getWorkflowStaticData/);
-  assert.equal(workflow.nodes.at(-1).parameters.chatId,'123');
+  assert.equal(workflow.nodes[8].parameters.chatId,'123');
   assert.equal(workflow.nodes[1].parameters.options.createIfNotExists,true);
   assert.equal(workflow.nodes[2].parameters.dataTableId.value, workflow.nodes[1].parameters.tableName);
   assert.deepEqual(workflow.nodes[2].parameters.dataTableId,workflow.nodes[5].parameters.dataTableId);
@@ -56,7 +56,13 @@ test('Nessuna prova, anche con memoria vuota, persa o riavvio di n8n',()=>{
     const result=items[0].json;
     row={chiave:'monitor',stato:corrupt?'':result.stato};
     const verified=fn(6)(input(row),()=>input(result),status);
-    return verified.length?fn(7)(input(verified[0].json),null,status):[];
+    const sent=verified.length?fn(7)(input(verified[0].json),null,status):[];
+    if(sent.length) {
+      const ack=fn(9)(input({ok:true,result:{message_id:1}}),()=>input(result),status)[0].json;
+      assert.equal(ack.expected,row.stato);
+      row.stato=ack.stato;
+    }
+    return sent;
   }
   assert.deepEqual(run('manual'),[]);
   for(let i=0;i<30;i++) assert.deepEqual(run(),[]);

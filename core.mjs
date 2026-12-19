@@ -58,9 +58,12 @@ export function batch(slots, clients) {
     async live(platform) {
       if (!queries.has(platform)) {
         const names = new Set();
-        for (const {spec,status} of slots) if (spec.platform===platform) {
+        for (const {spec,status,kickOffline} of slots) if (spec.platform===platform) {
           for (const name of spec.channels) names.add(name);
           if (status.target) names.add(status.target);
+          if (platform==='kick' && spec.fallback!==null) {
+            for (const name of kickOffline??[]) names.add(name);
+          }
         }
         queries.set(platform, names.size ? clients[platform].live([...names]) : Promise.resolve([]));
       }
@@ -98,14 +101,37 @@ export async function select(slot, api, now=Date.now(), random=Math.random, occu
   const live = spec.channels.filter(name=>online.has(name));
   const allowed = name=>!cooldown.has(name) && !occupied.has(name);
   const preferred = live.find(allowed);
+  const kick=spec.platform==='kick';
+  const previous=slot.kickOffline;
+  if (kick) slot.kickOffline=new Set();
   if (preferred) return {target:preferred,source:'priority',live};
   if (spec.fallback!==null) {
-    const pool = (await api.discover(spec.platform,spec.fallback)).filter(
-      name=>validName(spec.platform,name) && allowed(name) && !spec.channels.includes(name));
-    if ((status.source==='fallback'||spec.platform==='kick') && online.has(status.target) && pool.includes(status.target))
+    // Kick può ancora elencare una live terminata. Se la verifica diretta
+    // la smentisce, escludila anche dal sorteggio e ricontrollala nel batch
+    // successivo finché la directory continua a proporla.
+    const candidate=name=>{
+      if (!validName(spec.platform,name) || !allowed(name) || spec.channels.includes(name)) return false;
+      if (kick && (name===status.target || previous?.has(name)) && !online.has(name)) {
+        slot.kickOffline.add(name);
+        return false;
+      }
+      return true;
+    };
+    const pool = (await api.discover(spec.platform,spec.fallback)).filter(candidate);
+    if ((status.source==='fallback'||kick) && online.has(status.target) && pool.includes(status.target))
       return {target:status.target,source:'fallback',live};
     const target = draw(pool,recent,now,random);
     if (target) return {target,source:'fallback',live};
+    if (kick && api.openKick) {
+      // Stessi filtri sui Drop, sulla categoria e sulla ricerca globale.
+      for (const category of spec.fallback ? [spec.fallback,''] : ['']) {
+        const names=(await api.openKick(category)).filter(candidate);
+        if (!names.length) continue;
+        const chosen=names.includes(status.target)?status.target:draw(names,recent,now,random);
+        return {target:chosen,source:category?'category':'open',live};
+      }
+      return {target:null,source:null,live,error:'Kick non ha trovato una diretta disponibile nella categoria o nel resto del sito. Riprovo al prossimo controllo.'};
+    }
   }
   return {target:null,source:null,live};
 }
@@ -132,23 +158,7 @@ export async function selectForSlot(slot, slots, api, badges, occupied, now=Date
     const live = await api.live('twitch');
     choice = {target:null,source:null,live:spec.channels.filter(n=>live.has(n))};
   }
-  if (choice.target) return choice;
-  if (!twitch) {
-    if (spec.platform!=='kick'||spec.fallback===null||!api.openKick) return choice;
-    const allowed=n=>validName('kick',n) && !reserved.has(n) && !own.has(n) && !(slot.cooldown.get(n)>now);
-    const current=slot.status.target;
-    // Prima la categoria configurata anche senza premi, poi le altre live.
-    // Non cambiare canale ad ogni controllo se la scelta è ancora valida.
-    for (const category of spec.fallback ? [spec.fallback,''] : ['']) {
-      const pool=(await api.openKick(category)).filter(allowed);
-      if (!pool.length) continue;
-      const target=pool.includes(current)?current:draw(pool,slot.recent,now,random);
-      return {...choice,target,source:category?'category':'open'};
-    }
-    // Il monitor n8n tratta la normale attesa come uno stato regolare. Se
-    // anche la ricerca globale è vuota, segnala il problema sullo slot Kick.
-    return {...choice,error:'Kick non ha trovato una diretta disponibile nella categoria o nel resto del sito. Riprovo al prossimo controllo.'};
-  }
+  if (choice.target || !twitch) return choice;
 
   const online = await api.live('twitch');
   const busy = new Set(occupied);

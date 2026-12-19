@@ -4,8 +4,8 @@ import assert from 'node:assert/strict';
 
 const source = readFileSync(new URL('./alerts.js',import.meta.url),'utf8');
 const evaluate = new Function('$input','store','Date',source);
-function monitor() {
-  let now = Date.UTC(2026,11,13,16,30), memory = {};
+function monitor(memory = {}) {
+  let now = Date.UTC(2026,11,13,16,30);
   class Clock extends Date { static now(){return now} }
   const iso = () => new Date(now).toISOString();
   function run(patch={},first={},ask={},elapsed=60) {
@@ -113,6 +113,39 @@ test('Risorse VPS, avvisi raggruppati e ripristini solo con misure valide',()=>{
   const recovery=run(sample(okay));
   assert.equal((recovery.match(/norma/g)||[]).length,4);
   assert.equal(run(sample(okay)),'');
+});
+test('Primo campione VPS assente anche in standby, un solo avviso dopo 90 minuti e due conferme',()=>{
+  const {run,iso}=monitor();
+  const idle={standby:true,browserState:'standby'};
+  assert.equal(run(idle),'');
+  assert.equal(run(idle,{},{},90*60),'');
+  assert.equal(run({...idle,health:{}}),'');
+  assert.equal(run(idle,{},{},0),''); // Rilettura dello stesso controllo.
+  assert.match(run(idle),/misure orarie non sono aggiornate/);
+  assert.equal(run({},{},{},60*60),'');
+  assert.equal(run({health:{sampledAt:'data ignota'}}),'');
+  const sample={health:{sampledAt:iso()}};
+  assert.match(run(sample),/controllo delle risorse è di nuovo aggiornato/);
+  assert.equal(run(sample),'');
+});
+test('Il primo campione puntuale sostituisce il termine iniziale senza un falso ripristino',()=>{
+  const {run,iso}=monitor();
+  assert.equal(run(),'');
+  assert.equal(run({},{},{},89*60),'');
+  assert.equal(run({health:{sampledAt:iso()}}),'');
+  assert.equal(run(),'');
+  assert.equal(run(),'');
+  assert.equal(run({},{},{},87*60),'');
+  assert.equal(run(),'');
+  assert.match(run(),/misure orarie non sono aggiornate/);
+});
+test('Lo stato già salvato conserva la scadenza dell’ultima misura dopo l’aggiornamento',()=>{
+  const healthAt=Date.UTC(2026,11,13,15,0);
+  const {run,iso}=monitor({monitor:{issues:{},healthAt}});
+  assert.equal(run(),'');
+  assert.match(run(),/misure orarie non sono aggiornate/);
+  assert.equal(run(),'');
+  assert.match(run({health:{sampledAt:iso()}}),/controllo delle risorse è di nuovo aggiornato/);
 });
 test('Campagne, titoli e stemmi mancanti. Nessuna notifica per rotazioni o variazione del progresso',()=>{
   const {run,iso}=monitor();

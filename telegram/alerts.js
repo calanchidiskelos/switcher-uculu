@@ -53,9 +53,17 @@ if (unavailable) return finish();
 
 // Stesse soglie del campionamento orario. Non ritrasmettere il testo dei log.
 const health = input.health;
-const measured = fresh(health?.sampledAt, 90 * minute);
-if (measured) state.healthAt = stamp(health.sampledAt);
-if (measured || (health?.sampledAt && !measured) || now - state.healthAt > 90 * minute) {
+const healthLimit = 90 * minute;
+const measured = fresh(health?.sampledAt, healthLimit);
+if (measured) {
+  state.healthAt = stamp(health.sampledAt);
+  delete state.healthWaitSince;
+} else if (state.healthAt == null) {
+  // Senza una prima misura conta dal primo controllo valido, anche in standby.
+  state.healthWaitSince ??= now;
+}
+const healthReference = state.healthAt ?? state.healthWaitSince;
+if (health?.sampledAt || now - healthReference > healthLimit) {
   check('maintenance', !measured, 'VPS · Le misure orarie non sono aggiornate.',
     'VPS · Il controllo delle risorse è di nuovo aggiornato.', 2);
 }

@@ -163,10 +163,12 @@ test('Kick rispetta lista, Drop, categoria, poi tutto il sito. Riusa la categori
   local=['locale','premio'];
   assert.deepEqual(await check(),['locale','category']);
   assert.deepEqual(calls.splice(0),['Gioco']);
+  live=['locale'];
   local.reverse();
   assert.deepEqual(await check(),['locale','category']);
   eligible=['premio','estraneo'];
   assert.deepEqual(await check(),['premio','fallback']);
+  live=['premio'];
   eligible=[];
   assert.deepEqual(await check(),['premio','category']);
   live=['demo-tv'];
@@ -186,6 +188,47 @@ test('Kick rispetta lista, Drop, categoria, poi tutto il sito. Riusa la categori
   const off=await selectForSlot(slot,slots,batch(slots,{kick:client}),null,new Set(),100);
   assert.deepEqual(off,{target:null,source:null,live:[]});
   assert.deepEqual(calls,[]);
+});
+
+test('Kick scarta il canale corrente offline dai Drop, dalla categoria e dalla ricerca globale',async()=>{
+  for(const [eligible,local,global,target,source] of [
+    [['fermo','altro'],['fermo','altro'],[],'altro','fallback'],
+    [['fermo'],['fermo','altro'],[],'altro','category'],
+    [[],['fermo','altro'],[],'altro','category'],
+    [[],['fermo'],['fermo','altro'],'altro','open'],
+    [['fermo'],['fermo'],['fermo'],null,null],
+  ]) {
+    const slots=slotsOf({...kick,channels:[],fallback:'Gioco'}), [slot]=slots;
+    Object.assign(slot.status,{target:'fermo',source:'category'});
+    const calls=[];
+    const api=batch(slots,{kick:{
+      live:async names=>{calls.push(names);return [];},
+      categories:async category=>category?local:global,
+      verify:async()=>eligible,
+    }});
+    const result=await selectForSlot(slot,slots,api,null,new Set(),100,()=>0);
+    assert.deepEqual([result.target,result.source],[target,source]);
+    assert.deepEqual(calls,[['fermo']]);
+    if(!target) assert.match(result.error,/Kick/);
+  }
+});
+
+test('Kick non riseleziona una voce obsoleta al ciclo successivo e la riammette al ritorno in diretta',async()=>{
+  const slots=slotsOf({...kick,channels:[],fallback:'Gioco'}), [slot]=slots;
+  Object.assign(slot.status,{target:'fermo',source:'fallback'});
+  const check=async online=>{
+    const api=batch(slots,{kick:{
+      live:async names=>names.filter(name=>online.includes(name)),
+      categories:async()=>['fermo','altro'],
+      verify:async()=>['fermo'],
+    }});
+    const result=await selectForSlot(slot,slots,api,null,new Set(),100,()=>0);
+    Object.assign(slot.status,result);
+    return [result.target,result.source];
+  };
+  assert.deepEqual(await check([]),['altro','category']);
+  assert.deepEqual(await check(['altro']),['altro','category']);
+  assert.deepEqual(await check(['altro','fermo']),['fermo','fallback']);
 });
 
 test('Kick non copre gli errori API con una ricerca globale',async()=>{

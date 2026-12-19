@@ -1,6 +1,62 @@
 import {randomUUID} from 'node:crypto';
 
 export const flowName='Switcher · Avvisi Telegram privati';
+
+// Questa funzione viene incorporata nel nodo Code di n8n. Conserva al massimo
+// un contatore per tipo di problema. Non registra testi, nomi né risposte API.
+function prepareDelivery(store, previous, text) {
+  const {monitor,cycle}=store;
+  const pending=store.pending??{changes:{},attempts:0,next:cycle};
+  const {changes}=pending;
+  const labels={
+    monitor:'Monitor di Switcher', browser:'Chrome', maintenance:'Misure orarie della VPS',
+    cpu:'CPU', ram:'RAM', disk:'Spazio su disco', pressure:'Attese per la memoria',
+    inventory:'Inventario Twitch Gaming', 'slot-link':'Collegamento Twitch di Askell',
+    remaining:'Stemmi Twitch Gaming'
+  };
+  function label(key) {
+    if(Object.hasOwn(labels,key)) return labels[key];
+    const slot=/^slot-(twitch|kick|askell)([1-9]|1[0-2])$/.exec(key);
+    if(!slot) throw Error('Tipo di avviso non valido.');
+    return {twitch:'Twitch',kick:'Kick',askell:'Askell'}[slot[1]]+' '+slot[2];
+  }
+  function record(key) {
+    label(key);
+    // Basta distinguere una variazione da più cambi di stato.
+    changes[key]=changes[key]?2:1;
+  }
+  for(const key of new Set([...Object.keys(previous.issues),...Object.keys(monitor.issues)])) {
+    if(!!previous.issues[key]?.active!==!!monitor.issues[key]?.active) record(key);
+  }
+  if(monitor.remaining!==previous.remaining && monitor.remaining>0) record('remaining');
+  const keys=Object.keys(changes);
+  if(!keys.length) {
+    if(text) throw Error('Variazione non registrata.');
+    return '';
+  }
+  store.pending=pending;
+  if(cycle<pending.next) return '';
+  if(pending.attempts) {
+    const summary=keys.map(key=>{
+      const name=label(key);
+      if(key==='remaining') {
+        if(!Number.isSafeInteger(monitor.remaining) || monitor.remaining<0) throw Error('Conteggio non valido.');
+        return name+' · Ultimo conteggio dei mancanti: '+monitor.remaining+'.';
+      }
+      const active=monitor.issues[key]?.active;
+      if(changes[key]===1) return name+(active?' · Problema rilevato.':' · Servizio ripristinato.');
+      return name+(active?' · Il problema si è ripresentato.':' · Problema rilevato e già rientrato.');
+    });
+    text='Switcher · Riepilogo degli avvisi in attesa\n\n'+summary.join('\n');
+  }
+  if(!text || text.length>3500) throw Error('Avviso non valido.');
+  // Un solo invio per esecuzione. Dopo gli errori attendi 1, 2, 4, 8, poi
+  // 15 cicli, continuando a controllare ogni minuto e a unire le variazioni.
+  pending.next=cycle+Math.min(15,2**pending.attempts);
+  pending.attempts=Math.min(4,pending.attempts+1);
+  return text;
+}
+
 export function makeFlow(alerts,chat,cred,flow) {
   if(!/^[1-9]\d{0,15}$/.test(chat)||!/^[a-zA-Z0-9]+$/.test(flow)) throw Error('Configurazione non valida.');
   const tableName='switcher_avvisi_'+flow.slice(-10);
@@ -8,7 +64,7 @@ export function makeFlow(alerts,chat,cred,flow) {
   const filter={resource:'row',dataTableId:{__rl:true,mode:'name',value:tableName},
     matchType:'allConditions',filters:{conditions:[{keyName:'chiave',condition:'eq',keyValue:'monitor'}]}};
   const calc=[
-    "if (['manual','test'].includes($execution.mode)) return [];",
+    "if (['manual','test','retry'].includes($execution.mode) || $input.first()?.json?.demo===true) return [];",
     "const rows=$('Ultimo controllo').all();",
     "if(rows.length!==1) throw Error('Stato degli avvisi ambiguo');",
     "const row=rows[0].json;",
@@ -16,9 +72,12 @@ export function makeFlow(alerts,chat,cred,flow) {
     "if(row.chiave!=='monitor' || typeof row.stato!=='string') throw Error('Riga di stato non valida');",
     "const store=JSON.parse(row.stato);",
     "if(store.version!==1 || !Number.isSafeInteger(store.cycle) || store.cycle<1 || !store.monitor?.issues) throw Error('Memoria avvisi non valida');",
+    "const previous=JSON.parse(row.stato).monitor;",
     "const notify=(()=>{",alerts,"})();",
     "store.cycle++;",
-    "return [{json:{stato:JSON.stringify(store),text:notify[0]?.json?.text || ''}}];"
+    prepareDelivery.toString(),
+    "const text=prepareDelivery(store,previous,notify[0]?.json?.text || '');",
+    "return [{json:{stato:JSON.stringify(store),text}}];"
   ].join('\n');
   const confirm=[
     "const result=$('Confronta con il controllo precedente').first().json;",
@@ -29,8 +88,19 @@ export function makeFlow(alerts,chat,cred,flow) {
   ].join('\n');
   const only=[
     "const text=$input.first()?.json?.text;",
-    "if(['manual','test'].includes($execution.mode) || typeof text!=='string' || !text.trim() || text.length>3500) return [];",
+    "if(['manual','test','retry'].includes($execution.mode) || typeof text!=='string' || !text.trim() || text.length>3500) return [];",
     "return [{json:{text}}];",
+  ].join('\n');
+  const receipt=[
+    "if(['manual','test','retry'].includes($execution.mode)) return [];",
+    "const reply=$input.first()?.json;",
+    "const id=(reply?.result??reply)?.message_id;",
+    "if(reply?.error || reply?.ok===false || !Number.isSafeInteger(id) || id<=0) throw Error('Invio Telegram non confermato.');",
+    "const {stato:expected,text}=$('Confronta con il controllo precedente').first().json;",
+    "const store=JSON.parse(expected);",
+    "if(!text || !store.pending) throw Error('Nessun avviso in attesa.');",
+    "delete store.pending;",
+    "return [{json:{expected,stato:JSON.stringify(store)}}];"
   ].join('\n');
   const code=jsCode=>({mode:'runOnceForAllItems',language:'javaScript',jsCode});
   const nodes=[];
@@ -44,15 +114,20 @@ export function makeFlow(alerts,chat,cred,flow) {
     redirect:{redirect:{followRedirects:false}},response:{response:{responseFormat:'json'}}}},{onError:'continueRegularOutput',alwaysOutputData:true});
   add('Confronta con il controllo precedente','code',2,code(calc),
     {notes:'Alla prima lettura prepara la memoria senza inviare messaggi. Salva solo stati, contatori e istanti di rilevazione.'});
-  add('Salva stato avvisi','dataTable',1.1,{...filter,operation:'upsert',
-    columns:{mappingMode:'defineBelow',value:{chiave:'monitor',stato:'={{ $json.stato }}'},matchingColumns:[],
+  const columns={mappingMode:'defineBelow',value:{chiave:'monitor',stato:'={{ $json.stato }}'},matchingColumns:[],
       schema:fields.map(id=>({id,displayName:id,required:false,defaultMatch:false,display:true,type:'string',readOnly:false,removed:false})),
-      attemptToConvertTypes:false,convertFieldsToString:false},options:{dryRun:false}});
+      attemptToConvertTypes:false,convertFieldsToString:false};
+  add('Salva stato avvisi','dataTable',1.1,{...filter,operation:'upsert',columns,options:{dryRun:false}});
   add('Conferma salvataggio','code',2,code(confirm));
   add('Solo variazioni','code',2,code(only),{notes:'Invia solo nuovi problemi, ripristini, criticità della VPS e variazioni degli stemmi mancanti.'});
   add('Avvisa su Telegram','telegram',1.2,{resource:'message',operation:'sendMessage',chatId:chat,text:'={{ $json.text }}',
     additionalFields:{appendAttribution:false,parse_mode:'HTML',disable_web_page_preview:true}},
     {credentials:{telegramApi:{id:cred,name:'Telegram · Switcher'}}});
+  add('Conferma invio','code',2,code(receipt));
+  // Una conferma tardiva non può cancellare lo stato di un ciclo successivo.
+  add('Registra consegna','dataTable',1.1,{...filter,operation:'update',columns,options:{dryRun:false},
+    filters:{conditions:[...filter.filters.conditions,{keyName:'stato',condition:'eq',keyValue:'={{ $json.expected }}'}]}},
+    {retryOnFail:true,maxTries:3,waitBetweenTries:1000});
   return {id:flow,name:flowName,active:false,nodes,
     connections:Object.fromEntries(nodes.slice(0,-1).map(({name},i)=>[name,{main:[[{node:nodes[i+1].name,type:'main',index:0}]]}])),
     settings:{executionOrder:'v1',timezone:'Europe/Rome',executionTimeout:50,saveDataSuccessExecution:'none',saveDataErrorExecution:'none',saveManualExecutions:false}};

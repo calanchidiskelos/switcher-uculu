@@ -2,7 +2,7 @@
 
 Switcher gestisce due dirette Twitch, una diretta Kick e il riquadro di Askell nel profilo Chrome **Ivan**. In modalità **Solo pannello**, le dirette lavorano in background. Il pannello locale resta aperto su [127.0.0.1:17841](http://127.0.0.1:17841/).
 
-Questa copia del 18 dicembre 2026 contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
+Questa copia del 19 dicembre 2026 contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
 
 ## Selezione delle dirette
 
@@ -16,6 +16,8 @@ Ogni scheda Twitch segue questo ordine di priorità.
 Solo nella ricerca casuale, entrambe le schede escludono per un’ora le dirette con errore Twitch #3 confermato a video fermo o con i tentativi di ricarica esauriti.
 
 Su **Kick**, Switcher controlla prima la lista. Se attivi **Discover · Priorità ai Drop**, cerca nella categoria scelta una diretta con Drop da visione ancora da ottenere. In assenza di premi utili, mantiene la categoria e sceglie una diretta anche senza Drop. Se la categoria è vuota, estende la ricerca a tutto Kick. Con Discover disattivato usa solo la lista.
+
+La conferma di riscatto vale anche se accanto al premio compare il 100% di visione. Se il controllo diretto indica che il canale corrente è offline, Discover lo esclude dalla selezione anche quando la directory lo riporta ancora tra le dirette.
 
 Switcher preferisce **360p** per entrambe le dirette Twitch e per Kick. Il pannello mostra la risoluzione effettiva rilevata dal lettore. Se 360p manca, Switcher sceglie la risoluzione inferiore più vicina oppure la più bassa disponibile se sono tutte superiori. Il video incorporato di Askell resta escluso da questo controllo.
 
@@ -69,6 +71,8 @@ bash eventi.sh
 ```
 
 Inserisci il token di BotFather soltanto nel campo nascosto sulla VPS. Il programma controlla l’identità del bot e la chat privata prima di importare la credenziale in n8n. Il primo ciclo crea la memoria degli avvisi. Aspetta almeno due controlli prima di verificare con `bash eventi.sh`. Le prove manuali non inviano messaggi.
+
+Il flusso conserva gli avvisi in attesa fino alla conferma di Telegram. Controlla anche se la VPS tarda a produrre la prima misura oraria. Su un’installazione esistente la logica degli avvisi è incorporata nel flusso pubblicato in n8n. Quando cambia, aggiorna e ripubblica lo stesso flusso mantenendo la sua tabella, poi verifica con `"$N" check-flow.mjs` dalla cartella Telegram.
 
 ## Verifica dei sorgenti
 

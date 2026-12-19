@@ -51,6 +51,30 @@ test('La voce del menu e il pulsante Riscatta non sono conferme',async()=>{
   }
 });
 
+test('Kick conferma un premio al 100% solo insieme al suo riscatto',async()=>{
+  for(const [text,marker,done] of [[italian,'Riscattato','Riscattata'],[english,'Claimed','Redeemed']]) {
+    const read=state=>readKickClaims(fixture(text.replace('SunsetK\n'+marker,'SunsetK\n'+state)),[sunset]);
+    for(const state of ['100%\n'+marker,done+'\n100 %','100% · '+done,marker+' 100%']) {
+      assert.deepEqual(await read(state),new Set([sunset.key]),state);
+    }
+    for(const state of ['100%','100%\nClaim','100 %\nRiscatta','99%\n'+marker]) {
+      assert.deepEqual(await read(state),new Set(),state);
+    }
+  }
+});
+
+test('Kick mantiene la priorità se resta un altro premio da ottenere nella stessa campagna',async()=>{
+  const first='100%\nRiscattato';
+  const read=(a,b)=>readKickClaims(fixture(header+'\n'+card.replace('Riscattato',
+    a+'\nDistintivo\nWinterK\n'+b)),[sunset]);
+  for(const pending of ['30%','100%','Riscatta','Guarda 20 minuti']) {
+    assert.deepEqual(await read(first,pending),new Set(),pending);
+    assert.deepEqual(await read(pending,first),new Set(),pending);
+  }
+  assert.deepEqual(await read(first,'Riscattato\n100%'),new Set([sunset.key]));
+  assert.deepEqual(await read('Riscattato','100%'),new Set());
+});
+
 test('Kick non trasferisce il riscatto di una campagna alla scheda vicina',async()=>{
   const other={...sunset,title:'Winter Drop',key:'winter'};
   const page=fixture([header,card.replace('Riscattato','Riscatta'),
