@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { config, makeSlot, select, batch, selectForSlot } from './core.mjs';
 import { Gaming, compareRewards } from './gaming.mjs';
+import { discoverPauses } from './discover-pauses.mjs';
 
 const start = Date.UTC(2026, 11, 13, 12);
 const minute = 60_000;
@@ -84,6 +85,36 @@ test('Twitch senza filtro usa due canali diversi e mantiene quelli ancora live',
   assert.deepEqual(calls.open,['']);
   state.online = ['seconda'];
   assert.deepEqual(await cycle(),['terza','seconda']);
+});
+
+test('La conferma del canale con Drop passa a un altro partecipante verificato della stessa campagna', async () => {
+  const {state,slots,cycle,calls,gaming}=fixture();
+  const pauses=discoverPauses(slots,null,()=>state.now);
+  state.list=[first];
+  state.channels.set(first.game,['canale_a','canale_b','estraneo']);
+  assert.deepEqual(await cycle(),['canale_a',null]);
+  assert.equal(pauses.pause(slots[0],'Conferma richiesta nel browser'),true);
+  state.online=['canale_a','canale_b'];
+  state.open=['canale_a','esterna'];
+  state.now+=minute;
+  assert.deepEqual(await cycle(),['canale_b','esterna']);
+  assert.deepEqual(calls.verify.at(-1).names,['canale_b','estraneo']);
+  assert.equal(gaming.status.reward,first.reward);
+});
+
+test('Un blocco rilevato nell’altra scheda durante la verifica non prenota la campagna esclusa',async()=>{
+  const {state,slots,cycle,gaming}=fixture();
+  const pauses=discoverPauses(slots,null,()=>state.now);
+  Object.assign(slots[1].status,{source:'open',target:'canale_a'});
+  state.list=[first,second];
+  state.open=['canale_a'];
+  const verify=gaming.verify;
+  gaming.verify=async(...args)=>{
+    if(args[1]===first.game) pauses.pause(slots[1],'Conferma richiesta nel browser');
+    return verify(...args);
+  };
+  assert.deepEqual(await cycle(),['canale_b',null]);
+  assert.equal(gaming.status.reward,second.reward);
 });
 
 test('La diretta casuale cede il posto all’altra lista, poi ai badge e alle proprie priorità', async () => {

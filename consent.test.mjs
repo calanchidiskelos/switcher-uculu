@@ -102,6 +102,21 @@ test('Un avviso sui contenuti non blocca un video che avanza e non viene cliccat
   assert.deepEqual(f.clicks,[]);
 });
 
+test('Un video che avanza con intervalli played incompleti non fa escludere il canale',async t=>{
+  const tick=clock(t), f=fixture({gate:true});
+  f.video.played.length=0;
+  for(let i=0;i<5;i++) {
+    f.video.currentTime+=10;
+    assert.notEqual(await f.inspect(),warning);
+    tick();
+  }
+  for(let i=1;i<=3;i++) {
+    assert.equal((await f.inspect())===warning,i===3);
+    tick();
+  }
+  assert.deepEqual(f.clicks,[]);
+});
+
 test('La conferma non sopravvive al recupero del video né a un intervallo di osservazione mancante',async t=>{
   const tick=clock(t), f=fixture({gate:true,labels:['Personalizza','Rifiuta']});
   await f.inspect();

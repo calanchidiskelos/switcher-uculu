@@ -172,3 +172,117 @@ test('Inventario temporaneamente indisponibile, rientro solo dopo nuova verifica
   assert.equal(run(failed),'');
   assert.match(run({gaming:{total:1,earned:1,remaining:0,checkedAt:iso()}}),/ripristinata/);
 });
+
+test('Un cambio Twitch concluso fra due letture segnala una sola volta i due canali e la ripresa',()=>{
+  const {run,iso}=monitor();
+  const current={target:'rae_btw_',source:'fallback'};
+  const old={channel:'vecchio',at:iso(),outcome:'playing',replacement:'altro'};
+  assert.equal(run({},{...current,confirmations:[old]}),'');
+  assert.equal(run({},{...current,confirmations:[old]}),'');
+  const event={channel:'spraying_mantis',at:iso(),outcome:'playing',replacement:'rae_btw_'};
+  const switched={...current,confirmations:[old,event]};
+  assert.match(run({},switched),/^Twitch 1 .*saltato spraying_mantis per un’ora\. Riproduzione ripartita automaticamente su rae_btw_\.$/);
+  assert.equal(run({},switched),'');
+  assert.equal(run(), '');
+  assert.equal(run({},switched),'');
+});
+
+test('Conferma Twitch in corso e due esclusioni consecutive producono un unico riepilogo',()=>{
+  const {run,iso}=monitor();
+  run(); run();
+  const first={channel:'primo',at:iso(),outcome:'searching',replacement:null};
+  const paused={target:'primo',source:'priority',state:'Conferma richiesta nel browser',confirmations:[first]};
+  assert.equal(run({},paused),'');
+  const second={...first,at:iso(),channel:'secondo'};
+  const searching={...paused,target:'secondo',confirmations:[first,second]};
+  assert.equal(run({},searching),'');
+  Object.assign(second,{outcome:'playing',replacement:'terzo'});
+  const playback={...searching,target:'terzo',state:'In riproduzione'};
+  const result=run({},playback);
+  assert.match(result,/primo, secondo.*automaticamente su terzo/);
+  assert.doesNotMatch(result,/\n|Controlla la pagina/);
+  assert.equal(run({},playback),'');
+});
+
+test('Dopo tre minuti la ricerca viene segnalata anche se prosegue, poi il rientro è esplicito',()=>{
+  const {run,iso}=monitor();
+  run(); run();
+  const event={channel:'attesa',at:iso(),outcome:'searching',replacement:null};
+  const p={target:null,state:'Cambio di canale',confirmations:[event]};
+  assert.equal(run({},p),'');
+  assert.equal(run({},p),'');
+  assert.match(run({},p),/attesa.*ancora in corso/);
+  assert.equal(run({},p),'');
+  Object.assign(event,{outcome:'playing',replacement:'canale_nuovo'});
+  const recovered={...p,target:'canale_nuovo',state:'In riproduzione',source:'fallback'};
+  assert.match(run({},recovered),/^Twitch 1 · Riproduzione ripartita automaticamente su canale_nuovo/);
+  assert.equal(run({},recovered),'');
+});
+
+test('Senza alternativa, la ripresa è annunciata solo quando il video riparte',()=>{
+  const {run,iso}=monitor();
+  run(); run();
+  const event={channel:'unico',at:iso(),outcome:'empty',replacement:null};
+  const p={target:null,state:'Nessuna diretta idonea',confirmations:[event]};
+  assert.match(run({},p),/unico.*Nessun’altra diretta/);
+  assert.equal(run({},p),'');
+  assert.equal(run({},{state:'Diretta selezionata',source:'priority',target:'tornato'}),'');
+  const resumed={source:'priority',target:'tornato',playback:{seconds:4,checkedAt:iso()}};
+  assert.match(run({},resumed),/Riproduzione ripartita su tornato/);
+  assert.equal(run(), '');
+  const again={...event,at:iso()};
+  run({},{...p,confirmations:[]});
+  const active={...resumed,confirmations:[again],playback:{seconds:10,checkedAt:iso()}};
+  assert.match(run({},active),/unico.*Riproduzione ripartita su tornato/);
+  assert.equal(run({},active),'');
+});
+
+test('Canali pubblici solo da campi selezionati validi. Nessun testo di errore, profilo, URL o segreto',()=>{
+  const {run,iso}=monitor();
+  const blocked={state:'Player bloccato, limite tentativi',source:'priority'};
+  for(const name of ['utente','ivan','a','token_123','login','<script>','x@y','https://example.com','con-trattino','x'.repeat(26)]){
+    const alert=run({},{...blocked,target:name});
+    assert.match(alert,/^Twitch 1 · Lettore bloccato/);
+    run();
+  }
+  assert.match(run({},{...blocked,target:'canale_a'}),/^Twitch 1 · canale_a · Lettore bloccato/);
+  assert.match(run({},{target:'canale_b',source:'shared'}),/riproduzione su canale_b/);
+  const wrong={channel:'https://example.com',at:iso(),outcome:'playing',replacement:'utente'};
+  assert.equal(run({events:[{message:'privateuser'}]},{confirmations:[wrong]}),'');
+  assert.equal(run({},{confirmations:[{...wrong,at:'2020-01-01',channel:'vecchio'}]}),'');
+  const kick={platform:'kick',source:'category',target:'canale-2',state:'Conferma richiesta nel browser'};
+  assert.match(run({},kick),/^Kick · canale-2 · È richiesta/);
+});
+
+test('Askell distingue il video del lurk bloccato dal collegamento e attende la ripresa effettiva',()=>{
+  const {run}=monitor();
+  const status=player=>run({},{},{player,state:'Lurk attivo · verifica video'});
+  assert.match(status('blocked'),/Askell .*video incorporato è bloccato/);
+  assert.equal(status('blocked'),'');
+  assert.equal(status('checking'),'');
+  assert.equal(status('unknown'),'');
+  assert.equal(run({},{},{state:'Lurk attivo'}),'');
+  assert.match(status('playing'),/video incorporato è tornato in riproduzione/);
+  assert.equal(status('playing'),'');
+  assert.match(status('blocked'),/video incorporato è bloccato/);
+  const offline=run();
+  assert.match(offline,/canale è offline/);
+  assert.doesNotMatch(offline,/ripristinat|tornato/);
+  assert.equal(run(),'');
+});
+
+test('Askell attende tre misure distinte se il player è ignoto e segnala l’eventuale blocco una volta sola',()=>{
+  const {run,iso}=monitor();
+  const unknown={player:'unknown',state:'Lurk attivo · video non verificabile'};
+  const first={...unknown,checkedAt:iso()};
+  assert.equal(run({},{},first),'');
+  assert.equal(run({},{},first),'');
+  assert.equal(run({},{},unknown),'');
+  assert.match(run({},{},unknown),/non è verificabile da tre controlli/);
+  assert.equal(run({},{},unknown),'');
+  const blocked={player:'blocked',state:'Lurk attivo · video bloccato'};
+  assert.match(run({},{},blocked),/è bloccato/);
+  assert.equal(run({},{},unknown),'');
+  assert.equal(run({},{},blocked),'');
+  assert.match(run({},{},{player:'playing',state:'Lurk attivo · video in riproduzione'}),/tornato in riproduzione/);
+});

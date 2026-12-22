@@ -315,9 +315,13 @@ function videoDuration(seconds) {
   const s=Math.floor(seconds),h=Math.floor(s/3600),m=Math.floor(s/60)%60;
   return [h&&h+' h',m&&m+' min',s%60&&(s%60)+' s'].filter(Boolean).join(' ');
 }
+function playerWarning(p) {
+  return p.platform==='askell'&&!p.standby&&['blocked','unknown'].includes(p.player);
+}
 function card(p,stale,demo,gaming,panelOnly) {
   const issue=Boolean(p.error)||stale;
-  const out=element('article',null,issue?'problem':'');
+  const alertVideo=playerWarning(p);
+  const out=element('article',null,issue||alertVideo?'problem':'');
   const top=element('div',null,'row');
   const platform=p.platform;
   const askell=platform==='askell';
@@ -340,7 +344,20 @@ function card(p,stale,demo,gaming,panelOnly) {
   if(p.target) title.append(channel(platform,p.target,active));
   else title.textContent=issue?'Dati non disponibili':p.standby?'In attesa':!p.checkedAt?'Primo controllo':
     askell?'askelll · Offline':platform==='twitch'?'In attesa':'Nessun canale selezionato';
-  main.append(title,element('p',p.state,'state '+(issue?'muted':p.target?'ok':'muted')));
+  const tone=issue?'muted':alertVideo?(p.player==='blocked'?'bad':'warn'):
+    p.player==='checking'?'muted':p.target?'ok':'muted';
+  main.append(title,element('p',p.state,'state '+tone));
+  if(alertVideo&&!issue&&panelOnly) {
+    const link=element('a','Controlla il lettore di Askell','playback');
+    link.href='#askell-site';
+    main.append(link);
+  }
+  const skip=Array.isArray(p.confirmations)?p.confirmations.at(-1):null;
+  if(platform==='twitch'&&active&&!p.standby&&skip&&/^[a-z0-9_]{3,25}$/.test(skip.channel)) {
+    const note=element('p',skip.channel+' saltato per 1 ora. Twitch richiede una conferma.','playback');
+    if(skip.outcome==='searching') note.append(' Ricerca in corso.');
+    main.append(note);
+  }
   const video=p.playback;
   const quality=video?.quality;
   if((platform==='twitch'||platform==='kick')&&active&&p.target&&!p.standby&&p.state==='In riproduzione'&&
@@ -571,8 +588,8 @@ function render(data,offline) {
   const gaming=hasGaming(data);
   const key=JSON.stringify([profiles,flags,demo,gaming,panelOnly,Boolean(sendingAction),new Date().toDateString()]);
   if(key!==previousCards) {
-    const issues=profiles.filter((p,i)=>p.error||flags[i]).length;
-    const selected=profiles.filter((p,i)=>p.target&&p.checkedAt&&!p.error&&!flags[i]).length;
+    const issues=profiles.filter((p,i)=>p.error||flags[i]||playerWarning(p)).length;
+    const selected=profiles.filter((p,i)=>p.target&&p.checkedAt&&!p.error&&!flags[i]&&!playerWarning(p)).length;
     const items=[[panelOnly?'Attività':'Schede',profiles.length],['Con diretta',selected],['Da verificare',issues]];
     byId('summary').replaceChildren(...items.map(([name,count],index)=>{
       const li=element('li',null,index===2&&count?'bad':'');

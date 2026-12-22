@@ -11,12 +11,12 @@ function prepareDelivery(store, previous, text) {
   const labels={
     monitor:'Monitor di Switcher', browser:'Chrome', maintenance:'Misure orarie della VPS',
     cpu:'CPU', ram:'RAM', disk:'Spazio su disco', pressure:'Attese per la memoria',
-    inventory:'Inventario Twitch Gaming', 'slot-link':'Collegamento Twitch di Askell',
+    inventory:'Inventario Twitch Gaming', 'slot-link':'Collegamento Twitch di Askell', 'slot-video':'Video incorporato di Askell',
     remaining:'Stemmi Twitch Gaming'
   };
   function label(key) {
     if(Object.hasOwn(labels,key)) return labels[key];
-    const slot=/^slot-(twitch|kick|askell)([1-9]|1[0-2])$/.exec(key);
+    const slot=/^(?:slot-|switch-(?=twitch))(twitch|kick|askell)([1-9]|1[0-2])$/.exec(key);
     if(!slot) throw Error('Tipo di avviso non valido.');
     return {twitch:'Twitch',kick:'Kick',askell:'Askell'}[slot[1]]+' '+slot[2];
   }
@@ -26,7 +26,12 @@ function prepareDelivery(store, previous, text) {
     changes[key]=changes[key]?2:1;
   }
   for(const key of new Set([...Object.keys(previous.issues),...Object.keys(monitor.issues)])) {
-    if(!!previous.issues[key]?.active!==!!monitor.issues[key]?.active) record(key);
+    if(!!previous.issues[key]?.active!==!!monitor.issues[key]?.active ||
+        previous.issues[key]?.severity!==monitor.issues[key]?.severity) record(key);
+  }
+  for(const [key,change] of Object.entries(monitor.switches??{})) {
+    const before=previous.switches?.[key];
+    if(before?.at!==change.at || before?.outcome!==change.outcome) record(key);
   }
   if(monitor.remaining!==previous.remaining && monitor.remaining>0) record('remaining');
   const keys=Object.keys(changes);
@@ -39,11 +44,21 @@ function prepareDelivery(store, previous, text) {
   if(pending.attempts) {
     const summary=keys.map(key=>{
       const name=label(key);
+      if(key.startsWith('switch-')) {
+        const outcome=monitor.switches?.[key]?.outcome;
+        const result=outcome==='playing'?'Riproduzione ripartita.' :
+          outcome==='empty'?'Nessun’altra diretta idonea.' : 'Ricerca di un’altra diretta in corso.';
+        return name+' · Canale saltato per richiesta di conferma. '+result;
+      }
       if(key==='remaining') {
         if(!Number.isSafeInteger(monitor.remaining) || monitor.remaining<0) throw Error('Conteggio non valido.');
         return name+' · Ultimo conteggio dei mancanti: '+monitor.remaining+'.';
       }
       const active=monitor.issues[key]?.active;
+      if(key==='slot-video') {
+        if(!active) return name+' · Avviso chiuso. Controlla lo stato della diretta nel pannello.';
+        return name+(monitor.issues[key].severity?' · Video bloccato.':' · Video non verificabile.');
+      }
       if(changes[key]===1) return name+(active?' · Problema rilevato.':' · Servizio ripristinato.');
       return name+(active?' · Il problema si è ripresentato.':' · Problema rilevato e già rientrato.');
     });
@@ -68,7 +83,7 @@ export function makeFlow(alerts,chat,cred,flow) {
     "const rows=$('Ultimo controllo').all();",
     "if(rows.length!==1) throw Error('Stato degli avvisi ambiguo');",
     "const row=rows[0].json;",
-    "if(!Object.keys(row).length) return [{json:{stato:JSON.stringify({version:1,cycle:1,monitor:{issues:{}}}),text:''}}];",
+    "if(!Object.keys(row).length) return [{json:{stato:JSON.stringify({version:1,cycle:1,monitor:{issues:{},confirmationsSince:Date.now()}}),text:''}}];",
     "if(row.chiave!=='monitor' || typeof row.stato!=='string') throw Error('Riga di stato non valida');",
     "const store=JSON.parse(row.stato);",
     "if(store.version!==1 || !Number.isSafeInteger(store.cycle) || store.cycle<1 || !store.monitor?.issues) throw Error('Memoria avvisi non valida');",
@@ -119,7 +134,7 @@ export function makeFlow(alerts,chat,cred,flow) {
       attemptToConvertTypes:false,convertFieldsToString:false};
   add('Salva stato avvisi','dataTable',1.1,{...filter,operation:'upsert',columns,options:{dryRun:false}});
   add('Conferma salvataggio','code',2,code(confirm));
-  add('Solo variazioni','code',2,code(only),{notes:'Invia solo nuovi problemi, ripristini, criticità della VPS e variazioni degli stemmi mancanti.'});
+  add('Solo variazioni','code',2,code(only),{notes:'Segnala problemi, ripristini, esclusioni per conferma, criticità della VPS e variazioni degli stemmi mancanti.'});
   add('Avvisa su Telegram','telegram',1.2,{resource:'message',operation:'sendMessage',chatId:chat,text:'={{ $json.text }}',
     additionalFields:{appendAttribution:false,parse_mode:'HTML',disable_web_page_preview:true}},
     {credentials:{telegramApi:{id:cred,name:'Telegram · Switcher'}}});

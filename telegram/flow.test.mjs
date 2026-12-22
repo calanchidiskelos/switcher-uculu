@@ -70,6 +70,52 @@ test('Se il problema termina prima del nuovo invio, il riepilogo include sia il 
   assert.equal(m.read().pending,undefined);
 });
 
+test('Cambio per conferma consegnato solo una volta anche dopo errore e riavvio, senza salvare i canali',()=>{
+  const m=monitor({version:1,cycle:100,monitor:{issues:{},confirmationsSince:Date.now()-120000}});
+  const checkedAt=new Date(Date.now()-1000).toISOString();
+  const transition={at:checkedAt,channel:'primo_pubblico',replacement:'secondo_pubblico',outcome:'playing'};
+  const data={profiles:[{platform:'twitch',state:'In riproduzione',target:transition.replacement,
+    checkedAt,source:'fallback',confirmations:[transition]}]};
+  assert.throws(()=>m.run(data,new Error('offline')),/offline/);
+  assert.deepEqual(m.read().pending.changes,{'switch-twitch1':1});
+  assert.doesNotMatch(JSON.stringify(m.read()),/pubblico|conferma|Twitch/);
+  const restarted=monitor(m.read());
+  assert.match(restarted.run(data),/Twitch 1 .*saltato per richiesta di conferma.*ripartita/);
+  assert.equal(restarted.read().pending,undefined);
+  assert.equal(restarted.run(data),'');
+  assert.equal(restarted.run({profiles:[{...data.profiles[0],confirmations:[]}]}),'');
+});
+
+test('Il flusso registra anche la ripresa tardiva di una scheda e il blocco del video Askell',()=>{
+  const m=monitor({version:1,cycle:100,monitor:{issues:{},confirmationsSince:Date.now()-360000}});
+  const event={at:new Date(Date.now()-240000).toISOString(),channel:'escluso',outcome:'searching',replacement:null};
+  const twitch={platform:'twitch',target:'escluso',state:'Conferma richiesta nel browser',confirmations:[event]};
+  const ask={platform:'askell',state:'Lurk attivo · video bloccato',linked:true,player:'blocked'};
+  const run=(response=sent)=>m.run({profiles:[twitch,ask].map(p=>({...p,checkedAt:new Date().toISOString()}))},response);
+  const report=run();
+  assert.match(report,/Twitch 1 .*escluso.*ancora in corso/);
+  assert.match(report,/Askell .*video incorporato è bloccato/);
+  assert.equal(run(),'');
+  Object.assign(event,{outcome:'playing',replacement:'secondo'});
+  Object.assign(twitch,{state:'In riproduzione',target:'secondo',source:'priority'});
+  Object.assign(ask,{state:'Askelll offline',player:null});
+  assert.throws(()=>run({ok:false}),/non confermato/);
+  assert.deepEqual(m.read().pending.changes,{'slot-video':1,'switch-twitch1':1});
+  const retry=run();
+  assert.match(retry,/Twitch 1 .*ripartita/);
+  assert.match(retry,/Askell .*Avviso chiuso/);
+  assert.equal(run(),'');
+});
+
+test('Un video Askell da ignoto a bloccato avvisa una volta anche se la prima consegna fallisce',()=>{
+  const m=monitor({version:1,cycle:100,monitor:{issues:{'slot-video':{active:true}}}});
+  const data={profiles:[{platform:'askell',linked:true,state:'Lurk attivo · video bloccato',player:'blocked',
+    checkedAt:new Date().toISOString()}]};
+  assert.throws(()=>m.run(data,new Error('offline')),/offline/);
+  assert.match(m.run(data),/Askell .*Video bloccato/);
+  assert.equal(m.run(data),'');
+});
+
 test('Aggiornamento dalla memoria precedente, ripristino non consegnato e successivo nuovo guasto',()=>{
   const m=monitor({version:1,cycle:8518,monitor:{issues:{browser:{active:true}},remaining:0}});
   assert.equal(m.run(disconnected),'');

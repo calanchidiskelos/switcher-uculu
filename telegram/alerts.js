@@ -5,6 +5,8 @@ const now = Date.now();
 const minute = 60000;
 if (input?.demo === true) return [];
 const state = store.monitor || { issues: {} };
+// Ignora le esclusioni precedenti alla prima lettura del nuovo monitor.
+state.confirmationsSince ??= now;
 const messages = [];
 const stamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
 const age = value => now - stamp(value);
@@ -12,11 +14,10 @@ const fresh = (value, limit) => age(value) >= -minute && age(value) <= limit;
 
 // Solo un passaggio da problema confermato a stato verificato genera un rientro.
 // Una misura ignota non conferma né l'allarme né la sua risoluzione.
-function check(key, problem, alarm, recovery, confirmations = 1, sample = now) {
+function check(key, problem, alarm, recovery, confirmations = 1, sample = now, severity = 0) {
   const prev = state.issues[key] || {};
   if (problem === null) {
-    if (prev.active) state.issues[key] = {active: true};
-    else delete state.issues[key];
+    if (!prev.active) delete state.issues[key];
     return;
   }
   if (!problem) {
@@ -24,11 +25,11 @@ function check(key, problem, alarm, recovery, confirmations = 1, sample = now) {
     delete state.issues[key];
     return;
   }
-  if (prev.active || prev.sample === sample) return;
+  if ((prev.active && severity <= (prev.severity || 0)) || prev.sample === sample) return;
   const count = (prev.count || 0) + 1;
   if (count < confirmations) state.issues[key] = {count, sample};
   else {
-    state.issues[key] = {active: true};
+    state.issues[key] = severity ? {active: true, severity} : {active: true};
     messages.push(alarm);
   }
 }
@@ -102,6 +103,65 @@ if (!watching) {
   return finish();
 }
 
+// Solo lo slug pubblico di una diretta selezionata o di un'esclusione
+// strutturata di Switcher. Mai profili, liste, testo degli errori o registro.
+const privateNames = new Set([input.existingProfile,...input.profiles.map(p =>
+  typeof p.id === 'string' ? p.id.split('/')[0] : '')]
+  .filter(s => typeof s === 'string').map(s => s.trim().toLowerCase()));
+function channel(platform, value) {
+  const pattern = platform === 'twitch' ? /^[a-z0-9_]{3,25}$/ : /^[a-z0-9_-]{1,25}$/;
+  if (typeof value !== 'string' || !pattern.test(value) || privateNames.has(value) ||
+      /(?:token|secret|password|bearer|apikey|api_key|https?|www)/.test(value) ||
+      /^(?:login|logout|settings|drops|inventory|directory|search|videos|browse|dashboard|downloads|account|auth|api|signup|subscriptions|wallet|privacy|oauth|clips|following|categories|rewards|payments|register)$/.test(value)) return '';
+  return value;
+}
+
+// L'esclusione può essere già terminata al primo controllo n8n. Raggruppa
+// la catena fino al primo esito, senza attendere più di tre minuti in tutto.
+// In memoria resta solo l'istante dell'ultima esclusione ed il relativo esito.
+function reportSwitch(p, index, label, current, old) {
+  const key = 'switch-twitch' + index;
+  const prev = state.switches?.[key];
+  const events = (Array.isArray(p.confirmations) ? p.confirmations : []).filter(e =>
+    e && fresh(e.at, 10 * minute) && stamp(e.at) <= now &&
+    ['searching','playing','empty'].includes(e.outcome) &&
+    typeof e.channel === 'string' && /^[a-z0-9_]{3,25}$/.test(e.channel));
+  const pending = events.filter(e => stamp(e.at) > (prev?.at ?? state.confirmationsSince));
+  const latest = pending.at(-1);
+  const matches = events.some(e => e.channel === p.target);
+  if (!latest && (!prev || prev.outcome === 'playing' || now - prev.at > 60 * minute)) return matches;
+  const at = latest ? stamp(latest.at) : prev.at;
+  const event = latest ?? events.find(e => stamp(e.at) === at);
+  let outcome = event?.outcome ?? prev.outcome;
+  // Dopo un esito «empty» può essere già iniziata una nuova diretta.
+  // Anche quando l'evento è scaduto, annuncia la ripresa solo con video verificato.
+  if (outcome !== 'playing' && !old && !p.error) {
+    if (p.state === 'In riproduzione' && current && p.target !== event?.channel &&
+        p.playback?.seconds >= 1 && stamp(p.playback.checkedAt) > at && fresh(p.playback.checkedAt,tolerance)) outcome = 'playing';
+    else if (p.state === 'Nessuna diretta idonea' && !p.target) outcome = 'empty';
+  }
+  let text = '';
+  if (latest) {
+    if (outcome === 'searching' && age(pending[0].at) < 3 * minute) return matches;
+    const names = [...new Set(pending.map(e => channel('twitch',e.channel)).filter(Boolean))];
+    const skipped = names.slice(0,5).join(', ') + (names.length > 5 ? ' e altri ' + (names.length - 5) : '');
+    text = 'Twitch richiede una conferma sui contenuti. Switcher ha saltato ' + (skipped || 'la diretta') + ' per un’ora. ';
+  } else if (prev.outcome === outcome || outcome === 'searching') return matches;
+  if (outcome === 'playing') {
+    const next = event?.outcome === 'playing' ? channel('twitch',event.replacement) : current;
+    text += (event?.outcome === 'playing' ? 'Riproduzione ripartita automaticamente' : 'Riproduzione ripartita') +
+      (next ? ' su ' + next : '') + '.';
+  } else if (outcome === 'empty') {
+    text += 'Nessun’altra diretta idonea al momento.';
+  } else {
+    text += 'Ricerca di un’altra diretta ancora in corso.';
+  }
+  state.switches ??= {};
+  state.switches[key] = {at, outcome};
+  messages.push(label + ' · ' + text);
+  return matches;
+}
+
 const counts = {twitch:0,kick:0,askell:0};
 for (const p of input.profiles.slice(0,12)) {
   const platform = p.platform;
@@ -111,6 +171,10 @@ for (const p of input.profiles.slice(0,12)) {
   const s = typeof p.state === 'string' ? p.state : '';
   const old = !fresh(p.checkedAt, tolerance);
   const sample = stamp(p.checkedAt);
+  const name = !old && (['priority','fallback','open'].includes(p.source) ||
+    (platform === 'twitch' && p.source === 'shared') || (platform === 'kick' && p.source === 'category')) &&
+    platform !== 'askell' ? channel(platform,p.target) : '';
+  const skipping = platform === 'twitch' && reportSwitch(p,index,label,name,old);
   // Il pannello Askell distingue un «Collegati» visibile da una verifica
   // inconcludente. Due letture della stessa risposta non sono due conferme.
   if (platform === 'askell') {
@@ -118,6 +182,16 @@ for (const p of input.profiles.slice(0,12)) {
     check('slot-link', linked === null ? null : !linked,
       'Askell · Collegamento a Twitch assente. Verificalo nel pannello.',
       'Askell · Collegamento a Twitch ripristinato.', 2, sample);
+    // L'interruttore del lurk non prova che il video stia avanzando.
+    const offline = s === 'Askelll offline';
+    const blocked = p.player === 'blocked';
+    const video = old || p.error ? null : offline ? false : linked === false ? null : p.player === 'playing' ? false :
+      blocked || p.player === 'unknown' ? true : null;
+    check('slot-video', video, blocked ?
+      'Askell · Lurk attivo, ma il video incorporato è bloccato. Controlla il lettore nel pannello.' :
+      'Askell · Lurk attivo, ma il video incorporato non è verificabile da tre controlli. Verifica il lettore nel pannello.',
+      offline ? 'Askell · Il canale è offline. Il controllo del video riprenderà alla prossima diretta.' :
+        'Askell · Il video incorporato è tornato in riproduzione.', blocked ? 1 : 3, sample, blocked ? 1 : 0);
     if (linked === false) continue;
   }
   let issue = '', confirmation = 2, seen = sample;
@@ -130,7 +204,7 @@ for (const p of input.profiles.slice(0,12)) {
     if (s === 'Verifica la richiesta aperta su Askell' || s === 'Torna alla sezione lurk di Askell')
       issue = 'Apri il pannello e verifica la richiesta del sito.';
     else if (p.linked == null || s === 'Collega personalmente Twitch su Askell') continue;
-  } else if (s === 'Conferma richiesta nel browser') {
+  } else if (s === 'Conferma richiesta nel browser' && !skipping) {
     issue = 'È richiesta una conferma nel browser. Controlla la pagina in Chrome.';
     confirmation = 1;
   } else if (s === 'Player bloccato, limite tentativi') {
@@ -145,10 +219,13 @@ for (const p of input.profiles.slice(0,12)) {
     issue = 'La riproduzione non riparte. Controlla il lettore.';
     confirmation = 4;
   }
-  const healthy = platform === 'askell' ? ['Askelll offline','Lurk attivo','In diretta · sola osservazione'].includes(s)
+  const healthy = platform === 'askell' ? p.player === 'playing' || ['Askelll offline','Lurk attivo','In diretta · sola osservazione'].includes(s)
     : s === 'In riproduzione' || (!p.target && s === 'Nessuna diretta idonea');
-  check(key, issue ? true : healthy ? false : null, label + ' · ' + issue,
-    label + ' · Il controllo è tornato regolare.', confirmation, seen);
+  const reason = platform === 'askell' && s === 'Askelll offline' ? ' Il canale è offline.' :
+    platform === 'askell' && p.player === 'playing' ? ' Lurk attivo e video in riproduzione.' :
+    name && s === 'In riproduzione' ? ' Video in riproduzione su ' + name + '.' : '';
+  check(key, issue ? true : healthy ? false : null, label + (name ? ' · ' + name : '') + ' · ' + issue,
+    label + ' · Il controllo è tornato regolare.' + reason, confirmation, seen);
 }
 
 // Il confronto conta solo stemmi da visione delle campagne attive. Il

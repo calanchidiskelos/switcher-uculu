@@ -2,7 +2,7 @@
 
 Switcher gestisce due dirette Twitch, una diretta Kick e il riquadro di Askell nel profilo Chrome **Ivan**. In modalità **Solo pannello**, le dirette lavorano in background. Il pannello locale resta aperto su [127.0.0.1:17841](http://127.0.0.1:17841/).
 
-Questa copia del 19 dicembre 2026 contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
+Il repository contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
 
 ## Selezione delle dirette
 
@@ -14,6 +14,10 @@ Ogni scheda Twitch segue questo ordine di priorità.
 4. Una diretta casuale quando Discover è attivo.
 
 Solo nella ricerca casuale, entrambe le schede escludono per un’ora le dirette con errore Twitch #3 confermato a video fermo o con i tentativi di ricarica esauriti.
+
+Se una conferma sui contenuti di Twitch blocca la riproduzione per almeno 30 secondi, Switcher lascia la decisione all’utente e cerca un’altra diretta idonea. Entrambe le schede saltano il canale per un’ora, anche nelle liste e nelle campagne. Telegram indica il canale saltato e l’esito della ricerca.
+
+Durante il lurk di **Askell**, Switcher controlla anche il video incorporato. Il pannello distingue la riproduzione verificata, il blocco del lettore e i casi in cui manca una misura affidabile. Le anomalie vengono segnalate dal bot privato.
 
 Su **Kick**, Switcher controlla prima la lista. Se attivi **Discover · Priorità ai Drop**, cerca nella categoria scelta una diretta con Drop da visione ancora da ottenere. In assenza di premi utili, mantiene la categoria e sceglie una diretta anche senza Drop. Se la categoria è vuota, estende la ricerca a tutto Kick. Con Discover disattivato usa solo la lista.
 

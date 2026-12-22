@@ -75,19 +75,29 @@ function snapshot() {
     gaming:existing?gaming.status:null,panelOnly:existing&&players.panelOnly,
     existingProfile:existing?'Ivan':null,browserState:players.phase,browserMessage:players.message,appsReady:appsReady(),
     // Mantiene le due origini pubbliche del monitor n8n e precisa la scelta per il pannello.
-    intervalSeconds:demo?10:settings.intervalSeconds,profiles:all.map(({status})=>{
-      if(status.source==='open'||status.source==='category') return {...status,source:'fallback',selection:status.source};
-      if(status.source==='shared') return {...status,source:'priority',selection:'shared'};
-      return status;
+    intervalSeconds:demo?10:settings.intervalSeconds,profiles:all.map(slot=>{
+      const p={...slot.status};
+      if(watch && p.platform==='twitch' && unavailable) p.confirmations=unavailable.recent(slot);
+      if(p.source==='open'||p.source==='category') return {...p,source:'fallback',selection:p.source};
+      if(p.source==='shared') return {...p,source:'priority',selection:'shared'};
+      return p;
     }),events};
 }
-let edited=false,running=false;
+let edited=false,running=false,rescan=false;
+function recheckSoon(){
+  rescan=true;
+  if(!running) {clearTimeout(timer); timer=setTimeout(()=>cycle().catch(fail),500);}
+}
 function changed(){
   if(stopping) return;
   generation++;
   watch=players.phase==='linked';
   if(!watch) for(const {status} of slots) delete status.playback;
-  if(fourth) delete fourth.status.linked;
+  unavailable?.resetSession();
+  if(fourth) {
+    delete fourth.status.linked;
+    delete fourth.status.player;
+  }
   gaming.reset();
   clearInterval(healthTimer);
   if(watch) healthTimer=setInterval(health,10000);
@@ -130,7 +140,7 @@ async function session(req,res) {
 const edit=editor(settings,ask,slots,demo,slot=>{
   log(slot,'Preferenze salvate');
   edited=true;
-  if(!running) {clearTimeout(timer); timer=setTimeout(()=>cycle().catch(fail),500);}
+  recheckSoon();
 });
 function serve() {
   const dashboard=read('index.html');
@@ -173,7 +183,9 @@ async function scan() {
     if(watch) {
       const page=await players.pageFor(fourth.spec).catch(()=>null);
       result=page?await checkAskell(page,ask.auto===true):{live:null,state:'Askell in attesa',error:'Verifica il riquadro di Askell in fondo al pannello.'};
-      fourth.status.linked=await askellLinked(page);
+      const linked=await askellLinked(page);
+      if(stopping || generation!==current) return;
+      fourth.status.linked=linked;
       if(page&&fourth.status.linked===null) {
         void page.waitForTimeout(8000).then(async()=>{
           const linked=await askellLinked(page);
@@ -183,7 +195,8 @@ async function scan() {
     }
     else if(demo) result={live:round%3===2,state:round%3===2?'Lurk simulato':'Offline · simulazione',error:null};
     if(fourth.status.state!==result.state) log(fourth,result.state);
-    Object.assign(fourth.status,{target:result.live?'askelll':null,state:result.state,error:result.error,checkedAt:now()});
+    Object.assign(fourth.status,{target:result.live?'askelll':null,state:result.state,player:result.player??null,
+      error:result.error,checkedAt:now()});
   }
   const api=batch(slots,clients);
   const badges=watch?gaming.cycle(game=>clients.twitch.categories(game)):null;
@@ -219,6 +232,8 @@ async function scan() {
         const keepVideoState=old.target===decision.target && status.playback && state==='Diretta selezionata';
         const error=watch && state==='Nessuna diretta idonea' ? decision.error??null : null;
         Object.assign(status,decision,{state:keepVideoState?old.state:state,error});
+        const outcome=unavailable?.settle(slot);
+        if(outcome) log(slot,outcome);
         if(old.target!==status.target || old.source!==status.source || old.error!==error || !old.checkedAt)
           log(slot,status.target?({priority:'Priorità',shared:'Dall’altra lista',open:'Discover casuale',category:'Diretta nella categoria',fallback:'Drop segnalati'}[status.source]+' · '+status.target):error||state);
       } catch(e) {
@@ -241,26 +256,34 @@ async function scan() {
   updatedAt=now();
 }
 async function health() {
+  const current=generation;
   for(const slot of slots) {
+    if(!watch || generation!==current) return;
     if(stopping || slot.scanning || slot.status.error || slot.checking) continue;
     slot.checking=true;
     const target=slot.status.target;
     try {
       const state=await players.inspect(slot);
-      if(!stopping && watch && !slot.scanning && slot.status.target===target && state!==slot.status.state) {
+      if(stopping || !watch || current!==generation || slot.scanning || slot.status.target!==target) continue;
+      if(state!==slot.status.state) {
         slot.status.state=state;
         if(unavailable?.pause(slot,state)) {
-          log(slot,state+' · '+target+' escluso da Discover casuale per 1 ora');
+          if(state==='Conferma richiesta nel browser'){
+            log(slot,'Conferma sui contenuti · '+target+' escluso per 1 ora. Cerco un’altra diretta.');
+            recheckSoon();
+          } else log(slot,state+' · '+target+' escluso da Discover casuale per 1 ora');
         } else if(/limite|ricaricato|richiesta|ripristinare/.test(state)) log(slot,state);
       }
-    } catch { if(!slot.scanning) slot.status.state='Verifica del player in corso'; }
+      const outcome=unavailable?.settle(slot);
+      if(outcome) log(slot,outcome);
+    } catch { if(watch && generation===current && !slot.scanning) slot.status.state='Verifica del player in corso'; }
     finally {slot.checking=false;}
   }
 }
 let server,timer,healthTimer;
 async function cycle() {
   if(running || stopping) return;
-  running=true;edited=false;
+  running=true;edited=false;rescan=false;
   try {await scan();} catch(err) {
     if(!existing) throw err;
     for(const slot of all) {
@@ -269,7 +292,7 @@ async function cycle() {
     }
     updatedAt=now();
   } finally {running=false;}
-  if(!stopping) timer=setTimeout(()=>cycle().catch(fail),edited?500:snapshot().intervalSeconds*1000);
+  if(!stopping) timer=setTimeout(()=>cycle().catch(fail),edited||rescan?500:snapshot().intervalSeconds*1000);
 }
 async function shutdown() {
   if(stopping) return;

@@ -214,9 +214,13 @@ export class Players {
       // almeno 30 secondi consecutivi. Non confermare né ricaricare il lettore.
       if(result.classification && !playback) {
         const prev=health.blocked;
-        if(!prev || prev.document!==result.document || now-prev.last>25000 || now<prev.last)
+        // Un intervallo "played" incompleto impedisce il conteggio dei secondi.
+        // Se il tempo del video si muove, il blocco non è però confermato.
+        if(!prev || prev.document!==result.document || now-prev.last>25000 || now<prev.last ||
+          (Number.isFinite(result.time) && result.time!==prev.time))
           health.blocked={since:now,document:result.document};
         health.blocked.last=now;
+        health.blocked.time=result.time;
         health.since=now;
         return now-health.blocked.since>=30000?'Conferma richiesta nel browser':'Verifica riproduzione';
       }

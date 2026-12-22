@@ -93,13 +93,18 @@ function draw(pool,recent,now,random) {
   if (recent.size>50) recent.delete(recent.keys().next().value);
   return target;
 }
+// Un raid mette in pausa il canale nella sola scheda. Una conferma sui
+// contenuti vale per tutto il profilo e resta valida anche cambiando lista.
+export function channelPaused(slot,name,now) {
+  return slot.cooldown.get(name)>now || slot.confirmationPauses?.get(name)>now;
+}
 export async function select(slot, api, now=Date.now(), random=Math.random, occupied=new Set()) {
   const {spec,status,recent,cooldown} = slot;
   for (const [k,v] of cooldown) if (v<=now) cooldown.delete(k);
   for (const [k,v] of recent) if (now-v>=86400000) recent.delete(k);
   const online = await api.live(spec.platform);
   const live = spec.channels.filter(name=>online.has(name));
-  const allowed = name=>!cooldown.has(name) && !occupied.has(name);
+  const allowed = name=>!channelPaused(slot,name,now) && !occupied.has(name);
   const preferred = live.find(allowed);
   const kick=spec.platform==='kick';
   const previous=slot.kickOffline;
@@ -165,18 +170,18 @@ export async function selectForSlot(slot, slots, api, badges, occupied, now=Date
   // Le schede precedenti hanno già scelto. Alle successive riserviamo la
   // prima priorità disponibile, anche se la prima scheda è quella vuota.
   for (const next of group.slice(group.indexOf(slot)+1)) {
-    const first = next.spec.channels.find(n=>online.has(n) && !busy.has(n) && !(next.cooldown.get(n)>now));
+    const first = next.spec.channels.find(n=>online.has(n) && !busy.has(n) && !channelPaused(next,n,now));
     if (first) busy.add(first);
   }
   for (const peer of group) if (peer!==slot) {
     const free = peer.spec.channels.find(n=>online.has(n) && !busy.has(n) && !own.has(n) &&
-      !(slot.cooldown.get(n)>now) && !(peer.cooldown.get(n)>now));
+      !channelPaused(slot,n,now) && !channelPaused(peer,n,now));
     if (free) return {...choice,target:free,source:'shared'};
   }
   if (spec.fallback===null) return choice;
   // Mantieni una diretta casuale ancora attiva anche se esce dai primi 100.
   const allowed = n=>validName('twitch',n) && !reserved.has(n) && !own.has(n) &&
-    !(slot.cooldown.get(n)>now) && !(slot.openPauses?.get(n)>now);
+    !channelPaused(slot,n,now) && !(slot.openPauses?.get(n)>now);
   const current = slot.status.target;
   if (slot.status.source==='open' && online.has(current) && allowed(current))
     return {...choice,target:current,source:'open'};
