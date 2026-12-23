@@ -17,7 +17,7 @@ Solo nella ricerca casuale, entrambe le schede escludono per un’ora le dirette
 
 Se una conferma sui contenuti di Twitch blocca la riproduzione per almeno 30 secondi, Switcher lascia la decisione all’utente e cerca un’altra diretta idonea. Entrambe le schede saltano il canale per un’ora, anche nelle liste e nelle campagne. Telegram indica il canale saltato e l’esito della ricerca.
 
-Durante il lurk di **Askell**, Switcher controlla anche il video incorporato. Il pannello distingue la riproduzione verificata, il blocco del lettore e i casi in cui manca una misura affidabile. Le anomalie vengono segnalate dal bot privato.
+Durante il lurk di **Askell**, lo stato del video incorporato resta visibile nel pannello. Telegram segnala le richieste del sito, la perdita del collegamento a Twitch e gli errori di controllo. Quando il lurk torna attivo, il bot può confermare il ripristino anche se il video è fermo.
 
 Su **Kick**, Switcher controlla prima la lista. Se attivi **Discover · Priorità ai Drop**, cerca nella categoria scelta una diretta con Drop da visione ancora da ottenere. In assenza di premi utili, mantiene la categoria e sceglie una diretta anche senza Drop. Se la categoria è vuota, estende la ricerca a tutto Kick. Con Discover disattivato usa solo la lista.
 

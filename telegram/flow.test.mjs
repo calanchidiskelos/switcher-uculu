@@ -86,7 +86,7 @@ test('Cambio per conferma consegnato solo una volta anche dopo errore e riavvio,
   assert.equal(restarted.run({profiles:[{...data.profiles[0],confirmations:[]}]}),'');
 });
 
-test('Il flusso registra anche la ripresa tardiva di una scheda e il blocco del video Askell',()=>{
+test('Il flusso segnala la ripresa tardiva su Twitch senza inoltrare blocchi o chiusure del video Askell',()=>{
   const m=monitor({version:1,cycle:100,monitor:{issues:{},confirmationsSince:Date.now()-360000}});
   const event={at:new Date(Date.now()-240000).toISOString(),channel:'escluso',outcome:'searching',replacement:null};
   const twitch={platform:'twitch',target:'escluso',state:'Conferma richiesta nel browser',confirmations:[event]};
@@ -94,25 +94,63 @@ test('Il flusso registra anche la ripresa tardiva di una scheda e il blocco del 
   const run=(response=sent)=>m.run({profiles:[twitch,ask].map(p=>({...p,checkedAt:new Date().toISOString()}))},response);
   const report=run();
   assert.match(report,/Twitch 1 .*escluso.*ancora in corso/);
-  assert.match(report,/Askell .*video incorporato è bloccato/);
+  assert.doesNotMatch(report,/Askell/);
   assert.equal(run(),'');
   Object.assign(event,{outcome:'playing',replacement:'secondo'});
   Object.assign(twitch,{state:'In riproduzione',target:'secondo',source:'priority'});
   Object.assign(ask,{state:'Askelll offline',player:null});
   assert.throws(()=>run({ok:false}),/non confermato/);
-  assert.deepEqual(m.read().pending.changes,{'slot-video':1,'switch-twitch1':1});
+  assert.deepEqual(m.read().pending.changes,{'switch-twitch1':1});
   const retry=run();
   assert.match(retry,/Twitch 1 .*ripartita/);
-  assert.match(retry,/Askell .*Avviso chiuso/);
+  assert.doesNotMatch(retry,/Askell/);
   assert.equal(run(),'');
 });
 
-test('Un video Askell da ignoto a bloccato avvisa una volta anche se la prima consegna fallisce',()=>{
-  const m=monitor({version:1,cycle:100,monitor:{issues:{'slot-video':{active:true}}}});
+test('Le vecchie segnalazioni video di Askell si azzerano in silenzio anche se già in coda',()=>{
+  for(const previous of [{count:2,sample:10},{active:true},{active:true,severity:1},undefined]) {
+    const m=monitor({version:1,cycle:100,monitor:{issues:{'slot-video':previous}},
+      pending:{changes:{'slot-video':1},attempts:1,next:101}});
+    const data={profiles:[{platform:'askell',linked:true,state:'Askelll offline',checkedAt:new Date().toISOString()}]};
+    assert.equal(m.run(data),'');
+    assert.equal(m.read().monitor.issues['slot-video'],undefined);
+    assert.equal(m.read().pending,undefined);
+    assert.deepEqual(m.attempts,[]);
+    assert.equal(monitor(m.read()).run(data),'');
+  }
+});
+
+test('Un vecchio ritardo di consegna del solo video Askell non posticipa nuovi avvisi',()=>{
+  const m=monitor({version:1,cycle:100,monitor:{issues:{'slot-video':{active:true,severity:1}}},
+    pending:{changes:{'slot-video':1},attempts:4,next:115}});
+  const report=m.run(disconnected);
+  assert.match(report,/Chrome non è collegato/);
+  assert.doesNotMatch(report,/Askell/);
+  assert.equal(m.read().monitor.issues['slot-video'],undefined);
+  assert.equal(m.read().pending,undefined);
+});
+
+test('Nelle consegne miste il flusso conserva gli altri avvisi e i rispettivi tempi di attesa',()=>{
+  const m=monitor({version:1,cycle:100,monitor:{issues:{browser:{active:true},'slot-video':{active:true}}},
+    pending:{changes:{'slot-video':2,browser:1},attempts:2,next:102}});
+  assert.equal(m.run(disconnected),'');
+  assert.deepEqual(m.read().pending,{changes:{browser:1},attempts:2,next:102});
+  const restarted=monitor(m.read());
+  const report=restarted.run(disconnected);
+  assert.match(report,/Chrome .*Problema/);
+  assert.doesNotMatch(report,/Askell|video|lettore/i);
+  assert.equal(restarted.read().pending,undefined);
+  assert.equal(restarted.run(disconnected),'');
+});
+
+test('Il rientro di una richiesta Askell già aperta arriva anche con il player bloccato dopo l’aggiornamento',()=>{
+  const m=monitor({version:1,cycle:100,monitor:{issues:{'slot-askell1':{active:true},'slot-video':{active:true,severity:1}}}});
   const data={profiles:[{platform:'askell',linked:true,state:'Lurk attivo · video bloccato',player:'blocked',
     checkedAt:new Date().toISOString()}]};
-  assert.throws(()=>m.run(data,new Error('offline')),/offline/);
-  assert.match(m.run(data),/Askell .*Video bloccato/);
+  const report=m.run(data);
+  assert.match(report,/^Askell .*tornato regolare/);
+  assert.doesNotMatch(report,/video|lettore|riproduzione/i);
+  assert.deepEqual(m.read().monitor.issues,{});
   assert.equal(m.run(data),'');
 });
 

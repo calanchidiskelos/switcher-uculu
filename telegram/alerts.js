@@ -5,6 +5,9 @@ const now = Date.now();
 const minute = 60000;
 if (input?.demo === true) return [];
 const state = store.monitor || { issues: {} };
+// Le vecchie installazioni possono avere ancora un allarme del lettore.
+// Il suo stato resta visibile solo nel pannello, anche dopo un riavvio.
+delete state.issues['slot-video'];
 // Ignora le esclusioni precedenti alla prima lettura del nuovo monitor.
 state.confirmationsSince ??= now;
 const messages = [];
@@ -14,7 +17,7 @@ const fresh = (value, limit) => age(value) >= -minute && age(value) <= limit;
 
 // Solo un passaggio da problema confermato a stato verificato genera un rientro.
 // Una misura ignota non conferma né l'allarme né la sua risoluzione.
-function check(key, problem, alarm, recovery, confirmations = 1, sample = now, severity = 0) {
+function check(key, problem, alarm, recovery, confirmations = 1, sample = now) {
   const prev = state.issues[key] || {};
   if (problem === null) {
     if (!prev.active) delete state.issues[key];
@@ -25,11 +28,11 @@ function check(key, problem, alarm, recovery, confirmations = 1, sample = now, s
     delete state.issues[key];
     return;
   }
-  if ((prev.active && severity <= (prev.severity || 0)) || prev.sample === sample) return;
+  if (prev.active || prev.sample === sample) return;
   const count = (prev.count || 0) + 1;
   if (count < confirmations) state.issues[key] = {count, sample};
   else {
-    state.issues[key] = severity ? {active: true, severity} : {active: true};
+    state.issues[key] = {active: true};
     messages.push(alarm);
   }
 }
@@ -182,16 +185,6 @@ for (const p of input.profiles.slice(0,12)) {
     check('slot-link', linked === null ? null : !linked,
       'Askell · Collegamento a Twitch assente. Verificalo nel pannello.',
       'Askell · Collegamento a Twitch ripristinato.', 2, sample);
-    // L'interruttore del lurk non prova che il video stia avanzando.
-    const offline = s === 'Askelll offline';
-    const blocked = p.player === 'blocked';
-    const video = old || p.error ? null : offline ? false : linked === false ? null : p.player === 'playing' ? false :
-      blocked || p.player === 'unknown' ? true : null;
-    check('slot-video', video, blocked ?
-      'Askell · Lurk attivo, ma il video incorporato è bloccato. Controlla il lettore nel pannello.' :
-      'Askell · Lurk attivo, ma il video incorporato non è verificabile da tre controlli. Verifica il lettore nel pannello.',
-      offline ? 'Askell · Il canale è offline. Il controllo del video riprenderà alla prossima diretta.' :
-        'Askell · Il video incorporato è tornato in riproduzione.', blocked ? 1 : 3, sample, blocked ? 1 : 0);
     if (linked === false) continue;
   }
   let issue = '', confirmation = 2, seen = sample;
@@ -219,10 +212,12 @@ for (const p of input.profiles.slice(0,12)) {
     issue = 'La riproduzione non riparte. Controlla il lettore.';
     confirmation = 4;
   }
-  const healthy = platform === 'askell' ? p.player === 'playing' || ['Askelll offline','Lurk attivo','In diretta · sola osservazione'].includes(s)
+  // La descrizione del lettore dopo il separatore è solo diagnostica.
+  const lurking = platform === 'askell' && (s === 'Lurk attivo' || s.startsWith('Lurk attivo · '));
+  const healthy = platform === 'askell' ? lurking || ['Askelll offline','In diretta · sola osservazione'].includes(s)
     : s === 'In riproduzione' || (!p.target && s === 'Nessuna diretta idonea');
   const reason = platform === 'askell' && s === 'Askelll offline' ? ' Il canale è offline.' :
-    platform === 'askell' && p.player === 'playing' ? ' Lurk attivo e video in riproduzione.' :
+    lurking ? ' Lurk attivo.' :
     name && s === 'In riproduzione' ? ' Video in riproduzione su ' + name + '.' : '';
   check(key, issue ? true : healthy ? false : null, label + (name ? ' · ' + name : '') + ' · ' + issue,
     label + ' · Il controllo è tornato regolare.' + reason, confirmation, seen);

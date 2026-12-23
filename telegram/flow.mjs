@@ -6,12 +6,19 @@ export const flowName='Switcher · Avvisi Telegram privati';
 // un contatore per tipo di problema. Non registra testi, nomi né risposte API.
 function prepareDelivery(store, previous, text) {
   const {monitor,cycle}=store;
+  // Ritira in silenzio anche gli invii video falliti nella versione precedente.
+  // Solo una coda ancora utile deve conservare il ritardo del prossimo tentativo.
+  delete previous.issues['slot-video'];
+  if(store.pending?.changes?.['slot-video'] !== undefined) {
+    delete store.pending.changes['slot-video'];
+    if(!Object.keys(store.pending.changes).length) delete store.pending;
+  }
   const pending=store.pending??{changes:{},attempts:0,next:cycle};
   const {changes}=pending;
   const labels={
     monitor:'Monitor di Switcher', browser:'Chrome', maintenance:'Misure orarie della VPS',
     cpu:'CPU', ram:'RAM', disk:'Spazio su disco', pressure:'Attese per la memoria',
-    inventory:'Inventario Twitch Gaming', 'slot-link':'Collegamento Twitch di Askell', 'slot-video':'Video incorporato di Askell',
+    inventory:'Inventario Twitch Gaming', 'slot-link':'Collegamento Twitch di Askell',
     remaining:'Stemmi Twitch Gaming'
   };
   function label(key) {
@@ -26,8 +33,7 @@ function prepareDelivery(store, previous, text) {
     changes[key]=changes[key]?2:1;
   }
   for(const key of new Set([...Object.keys(previous.issues),...Object.keys(monitor.issues)])) {
-    if(!!previous.issues[key]?.active!==!!monitor.issues[key]?.active ||
-        previous.issues[key]?.severity!==monitor.issues[key]?.severity) record(key);
+    if(!!previous.issues[key]?.active!==!!monitor.issues[key]?.active) record(key);
   }
   for(const [key,change] of Object.entries(monitor.switches??{})) {
     const before=previous.switches?.[key];
@@ -55,10 +61,6 @@ function prepareDelivery(store, previous, text) {
         return name+' · Ultimo conteggio dei mancanti: '+monitor.remaining+'.';
       }
       const active=monitor.issues[key]?.active;
-      if(key==='slot-video') {
-        if(!active) return name+' · Avviso chiuso. Controlla lo stato della diretta nel pannello.';
-        return name+(monitor.issues[key].severity?' · Video bloccato.':' · Video non verificabile.');
-      }
       if(changes[key]===1) return name+(active?' · Problema rilevato.':' · Servizio ripristinato.');
       return name+(active?' · Il problema si è ripresentato.':' · Problema rilevato e già rientrato.');
     });

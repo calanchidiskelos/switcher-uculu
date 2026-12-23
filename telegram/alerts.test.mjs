@@ -254,35 +254,52 @@ test('Canali pubblici solo da campi selezionati validi. Nessun testo di errore, 
   assert.match(run({},kick),/^Kick · canale-2 · È richiesta/);
 });
 
-test('Askell distingue il video del lurk bloccato dal collegamento e attende la ripresa effettiva',()=>{
+const lurk={
+  checking:{player:'checking',state:'Lurk attivo · verifica video'},
+  unknown:{player:'unknown',state:'Lurk attivo · video non verificabile'},
+  blocked:{player:'blocked',state:'Lurk attivo · video bloccato'},
+  playing:{player:'playing',state:'Lurk attivo · video in riproduzione'},
+};
+
+test('Askell non avvisa per video non verificabile, bloccato, ripartito o fine della diretta',()=>{
   const {run}=monitor();
-  const status=player=>run({},{},{player,state:'Lurk attivo · verifica video'});
-  assert.match(status('blocked'),/Askell .*video incorporato è bloccato/);
-  assert.equal(status('blocked'),'');
-  assert.equal(status('checking'),'');
-  assert.equal(status('unknown'),'');
-  assert.equal(run({},{},{state:'Lurk attivo'}),'');
-  assert.match(status('playing'),/video incorporato è tornato in riproduzione/);
-  assert.equal(status('playing'),'');
-  assert.match(status('blocked'),/video incorporato è bloccato/);
-  const offline=run();
-  assert.match(offline,/canale è offline/);
-  assert.doesNotMatch(offline,/ripristinat|tornato/);
+  for(const player of ['checking','unknown','unknown','unknown','unknown','blocked','blocked','playing','blocked'])
+    assert.equal(run({},{},lurk[player]),'');
   assert.equal(run(),'');
 });
 
-test('Askell attende tre misure distinte se il player è ignoto e segnala l’eventuale blocco una volta sola',()=>{
-  const {run,iso}=monitor();
-  const unknown={player:'unknown',state:'Lurk attivo · video non verificabile'};
-  const first={...unknown,checkedAt:iso()};
-  assert.equal(run({},{},first),'');
-  assert.equal(run({},{},first),'');
-  assert.equal(run({},{},unknown),'');
-  assert.match(run({},{},unknown),/non è verificabile da tre controlli/);
-  assert.equal(run({},{},unknown),'');
-  const blocked={player:'blocked',state:'Lurk attivo · video bloccato'};
-  assert.match(run({},{},blocked),/è bloccato/);
-  assert.equal(run({},{},unknown),'');
-  assert.equal(run({},{},blocked),'');
-  assert.match(run({},{},{player:'playing',state:'Lurk attivo · video in riproduzione'}),/tornato in riproduzione/);
+test('Askell chiude la richiesta del sito al ritorno del lurk, indipendentemente dal video',()=>{
+  for(const active of [...Object.values(lurk),{state:'Lurk attivo'}]) {
+    const {run}=monitor();
+    const prompt={state:'Verifica la richiesta aperta su Askell'};
+    assert.equal(run({},{},prompt),'');
+    assert.match(run({},{},prompt),/^Askell .*verifica la richiesta/);
+    assert.equal(run({},{},{state:'Riattivazione richiesta'}),'');
+    assert.equal(run({},{},{...active,linked:null}),'');
+    assert.equal(run({},{},active),'Askell · Il controllo è tornato regolare. Lurk attivo.');
+    assert.equal(run({},{},active),'');
+    assert.equal(run(),'');
+  }
+});
+
+test('La fine della diretta Askell chiude ancora una richiesta del sito rimasta aperta',()=>{
+  const {run}=monitor();
+  const away={state:'Torna alla sezione lurk di Askell'};
+  assert.equal(run({},{},away),'');
+  assert.match(run({},{},away),/^Askell .*verifica la richiesta/);
+  assert.equal(run(),'Askell · Il controllo è tornato regolare. Il canale è offline.');
+  assert.equal(run(),'');
+});
+
+test('Gli errori di Askell e la perdita del collegamento Twitch restano segnalati anche con il video fermo',()=>{
+  const {run}=monitor();
+  const failure={...lurk.blocked,error:'privateuser'};
+  assert.equal(run({},{},failure),'');
+  assert.match(run({},{},failure),/^Askell .*Controllo non riuscito/);
+  assert.match(run({},{},lurk.blocked),/^Askell .*tornato regolare/);
+  const missing={...lurk.blocked,linked:false};
+  assert.equal(run({},{},missing),'');
+  assert.match(run({},{},missing),/^Askell .*Collegamento a Twitch assente/);
+  assert.match(run({},{},lurk.blocked),/^Askell .*Collegamento a Twitch ripristinato/);
+  assert.equal(run({},{},lurk.blocked),'');
 });

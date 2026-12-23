@@ -56,7 +56,7 @@ Il monitor locale è in [n8n.json](n8n.json). La cartella [telegram](telegram/) 
 
 Gli avvisi su Twitch e Kick includono il nome pubblico del canale quando è disponibile e valido. Se Twitch chiede conferma, il bot raggruppa le esclusioni consecutive e indica su quale canale è ripartito il video oppure segnala l’assenza di alternative. Dopo tre minuti di ricerca può inviare un aggiornamento intermedio. Il pannello espone gli eventi di esclusione per dieci minuti, così il bot rileva anche i cambi completati tra due controlli. La memoria degli avvisi in n8n conserva tempi, stati e contatori. I riepiloghi di consegna differita omettono i nomi.
 
-Per Askell il bot avvisa al primo blocco rilevato o dopo tre controlli distinti con video non verificabile. Un video che torna ad avanzare genera un messaggio di ripristino. Se la diretta termina prima, il bot indica che il canale è offline.
+Per Askell lo stato del lettore incorporato resta nel pannello. Il blocco del video, la mancanza di dati e la ripresa della riproduzione non generano messaggi Telegram. Il bot continua a segnalare le richieste del sito, gli errori di controllo e la perdita del collegamento a Twitch. Dopo una richiesta del sito, il ritorno del lurk attivo con Twitch collegato basta a confermare il ripristino. Il primo controllo dopo l’aggiornamento scarta anche gli eventuali avvisi video rimasti in coda.
 
 Se Discover è attivo su Kick e anche la ricerca globale resta vuota per due controlli distinti, il flusso Telegram genera un solo avviso di controllo non riuscito. Consulta il riquadro di Kick per il motivo. Quando la riproduzione riparte, ricevi il messaggio di ripristino. La pausa volontaria e la lista offline con Discover disattivato non generano questo avviso.
 
