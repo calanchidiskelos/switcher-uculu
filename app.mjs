@@ -92,7 +92,10 @@ function changed(){
   if(stopping) return;
   generation++;
   watch=players.phase==='linked';
-  if(!watch) for(const {status} of slots) delete status.playback;
+  if(!watch) for(const slot of slots) {
+    delete slot.status.playback;
+    delete slot.recoveringKick;
+  }
   unavailable?.resetSession();
   if(fourth) {
     delete fourth.status.linked;
@@ -246,6 +249,7 @@ async function scan() {
         status.state='Controllo non riuscito';
         if(old.error!==status.error) log(slot,status.error);
       } finally {
+        if(slot.recoveringKick && (status.error || slot.recoveringKick!==status.target)) delete slot.recoveringKick;
         if(status.target) occupied.add(status.target);
         status.checkedAt=now();
         slot.scanning=false;
@@ -261,18 +265,27 @@ async function health() {
     if(!watch || generation!==current) return;
     if(stopping || slot.scanning || slot.status.error || slot.checking) continue;
     slot.checking=true;
-    const target=slot.status.target;
+    const {spec,status}=slot, target=status.target;
     try {
       const state=await players.inspect(slot);
-      if(stopping || !watch || current!==generation || slot.scanning || slot.status.target!==target) continue;
-      if(state!==slot.status.state) {
-        slot.status.state=state;
+      if(stopping || !watch || current!==generation || slot.scanning || slot.spec!==spec ||
+         slot.status!==status || status.target!==target || status.error) continue;
+      const kick=spec.platform==='kick' && players.panelOnly===true && !!target;
+      if(state!==status.state) {
+        status.state=state;
         if(unavailable?.pause(slot,state)) {
           if(state==='Conferma richiesta nel browser'){
             log(slot,'Conferma sui contenuti · '+target+' escluso per 1 ora. Cerco un’altra diretta.');
             recheckSoon();
           } else log(slot,state+' · '+target+' escluso da Discover casuale per 1 ora');
-        } else if(/limite|ricaricato|richiesta|ripristinare/.test(state)) log(slot,state);
+        } else if(kick && state==='Ripresa Kick richiesta') {
+          slot.recoveringKick=target;
+          log(slot,target+' · Video in pausa da almeno 60 secondi. Ripresa richiesta.');
+        } else if(/limite|ricaricato|richiesta|ripristinare/.test(state)) log(slot,kick?target+' · '+state:state);
+      }
+      if(kick && slot.recoveringKick===target && state==='In riproduzione' && status.playback?.seconds>=1) {
+        delete slot.recoveringKick;
+        log(slot,target+' · Ripresa del video verificata.');
       }
       const outcome=unavailable?.settle(slot);
       if(outcome) log(slot,outcome);

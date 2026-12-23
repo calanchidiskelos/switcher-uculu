@@ -21,6 +21,8 @@ Durante il lurk di **Askell**, lo stato del video incorporato resta visibile nel
 
 Su **Kick**, Switcher controlla prima la lista. Se attivi **Discover · Priorità ai Drop**, cerca nella categoria scelta una diretta con Drop da visione ancora da ottenere. In assenza di premi utili, mantiene la categoria e sceglie una diretta anche senza Drop. Se la categoria è vuota, estende la ricerca a tutto Kick. Con Discover disattivato usa solo la lista.
 
+In **Solo pannello**, se una diretta Kick già avviata resta in pausa per 60 secondi, Switcher prova a farla ripartire. Se lo stesso video resta fermo per altri 60 secondi, può ricaricare la sola pagina di Kick. In **Schede visibili** la pausa resta sotto il tuo controllo. In **Attività recente** puoi distinguere la richiesta di ripresa dalla conferma che il video è tornato ad avanzare.
+
 La conferma di riscatto vale anche se accanto al premio compare il 100% di visione. Se il controllo diretto indica che il canale corrente è offline, Discover lo esclude dalla selezione anche quando la directory lo riporta ancora tra le dirette.
 
 Switcher preferisce **360p** per entrambe le dirette Twitch e per Kick. Il pannello mostra la risoluzione effettiva rilevata dal lettore. Se 360p manca, Switcher sceglie la risoluzione inferiore più vicina oppure la più bassa disponibile se sono tutte superiori. Il video incorporato di Askell resta escluso da questo controllo.
@@ -76,7 +78,7 @@ bash eventi.sh
 
 Inserisci il token di BotFather soltanto nel campo nascosto sulla VPS. Il programma controlla l’identità del bot e la chat privata prima di importare la credenziale in n8n. Il primo ciclo crea la memoria degli avvisi. Aspetta almeno due controlli prima di verificare con `bash eventi.sh`. Le prove manuali non inviano messaggi.
 
-Il flusso conserva gli avvisi in attesa fino alla conferma di Telegram. Controlla anche se la VPS tarda a produrre la prima misura oraria. Su un’installazione esistente la logica degli avvisi è incorporata nel flusso pubblicato in n8n. Quando cambia, aggiorna e ripubblica lo stesso flusso mantenendo la sua tabella, poi verifica con `"$N" check-flow.mjs` dalla cartella Telegram.
+Il flusso conserva gli avvisi in attesa fino alla conferma di Telegram. I riepiloghi dei problemi di Twitch e Kick riportano il motivo e il nome pubblico del canale, quando disponibili. Il bot controlla anche se la VPS tarda a produrre la prima misura oraria. Su un’installazione esistente la logica degli avvisi è incorporata nel flusso pubblicato in n8n. Quando cambia, aggiorna e ripubblica lo stesso flusso mantenendo la sua tabella, poi verifica con `"$N" check-flow.mjs` dalla cartella Telegram.
 
 ## Verifica dei sorgenti
 

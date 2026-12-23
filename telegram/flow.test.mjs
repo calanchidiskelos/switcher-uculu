@@ -80,10 +80,98 @@ test('Cambio per conferma consegnato solo una volta anche dopo errore e riavvio,
   assert.deepEqual(m.read().pending.changes,{'switch-twitch1':1});
   assert.doesNotMatch(JSON.stringify(m.read()),/pubblico|conferma|Twitch/);
   const restarted=monitor(m.read());
-  assert.match(restarted.run(data),/Twitch 1 .*saltato per richiesta di conferma.*ripartita/);
+  assert.match(restarted.run(data),/Twitch 1 .*primo_pubblico.*saltato per richiesta di conferma.*ripartita su secondo_pubblico/);
   assert.equal(restarted.read().pending,undefined);
   assert.equal(restarted.run(data),'');
   assert.equal(restarted.run({profiles:[{...data.profiles[0],confirmations:[]}]}),'');
+});
+
+let sample=Date.now()-10000;
+const stream=(state,overrides={})=>({platform:'kick',target:'esempio-tv',source:'fallback',state,
+  checkedAt:new Date(++sample).toISOString(),...overrides});
+const status=(...profiles)=>({profiles});
+const paused=()=>status(stream('In pausa'));
+
+test('Una pausa Kick rimane associata al canale segnalato durante errore, attesa e riavvio',()=>{
+  const m=monitor();
+  assert.equal(m.run(paused()),'');
+  assert.equal(m.run(paused()),'');
+  assert.throws(()=>m.run(paused(),new Error('offline')),/offline/);
+  assert.deepEqual(m.read().pending.details,{'slot-kick1':{cause:'paused',name:'esempio-tv'}});
+  const restarted=monitor(m.read());
+  const text=restarted.run(status(stream('Ripresa Kick richiesta')));
+  assert.match(text,/Riepilogo.*\n\nKick 1 · esempio-tv · Video in pausa\./);
+  assert.doesNotMatch(text,/ripartit|ripristinato|rientrato/);
+  assert.doesNotMatch(JSON.stringify(restarted.read()),/esempio-tv|pending/);
+  assert.equal(restarted.run(paused()),'');
+  assert.match(restarted.run(status(stream('In riproduzione'))),/tornato regolare.*esempio-tv/);
+});
+
+test('Il riepilogo distingue guasto e rientro, anche quando il canale cambia',()=>{
+  for(const target of ['esempio-tv','secondo']) {
+    const m=monitor();
+    assert.throws(()=>m.run(status(stream('Player bloccato, limite tentativi')),{}),/non confermato/);
+    const recovered=status(stream('In riproduzione',{target}));
+    assert.throws(()=>m.run(recovered,{}),/non confermato/);
+    const resumed=monitor(m.read());
+    assert.equal(resumed.run(recovered),'');
+    const text=resumed.run(recovered);
+    assert.match(text,/Kick 1 · esempio-tv · Lettore bloccato.*rientrato/);
+    assert.ok(text.endsWith('Riproduzione su '+target+'.'));
+    assert.equal(resumed.read().pending,undefined);
+    assert.equal(resumed.run(recovered),'');
+  }
+});
+
+test('Riepilogo misto Twitch e Kick con motivi separati e nessun dato riservato',()=>{
+  const m=monitor();
+  const kick=()=>stream('Controllo non riuscito',{error:'utente <token> https://example.com',id:'utente / kick'});
+  const twitch=()=>stream('Conferma richiesta nel browser',{platform:'twitch',target:'esempio_tv',source:'priority'});
+  assert.equal(m.run(status(kick())),'');
+  assert.throws(()=>m.run(status(kick(),twitch()),{}),/non confermato/);
+  assert.doesNotMatch(JSON.stringify(m.read()),/utente|token|https:|example\.com/);
+  const report=m.run(status(kick(),twitch()));
+  assert.match(report,/Kick 1 · esempio-tv · Controllo non riuscito/);
+  assert.match(report,/Twitch 1 · esempio_tv · Conferma richiesta/);
+  assert.doesNotMatch(report,/utente|token|https:|example\.com/);
+  assert.doesNotMatch(JSON.stringify(m.read()),/esempio|utente|token|https:|example\.com/);
+});
+
+test('Una coda precedente senza dettagli usa una pausa ancora visibile e un canale valido',()=>{
+  const legacy={version:1,cycle:10,monitor:{issues:{'slot-kick1':{active:true}}},
+    pending:{changes:{'slot-kick1':1},attempts:1,next:11}};
+  assert.match(monitor(legacy).run(paused()),/Kick 1 · esempio-tv · Video in pausa/);
+  const unknown=monitor(legacy).run(status(stream('Diretta selezionata',{target:'altro'})));
+  assert.doesNotMatch(unknown,/altro|in pausa|riproduzione|ripristinato/i);
+  const stale=monitor(legacy).run(status(stream('In pausa',{checkedAt:'2020-01-01'})));
+  assert.doesNotMatch(stale,/esempio-tv|in pausa|non aggiornato/i);
+});
+
+test('Il riepilogo filtra i nomi all’ingresso e prima di inviare, anche da dati alterati',()=>{
+  for(const target of ['utente','ivan','api_key01','login','<b>iniettato</b>','example.com','x@y']) {
+    const m=monitor();
+    const bad={existingProfile:'Ivan',profiles:[stream('Player bloccato, limite tentativi',{target,id:'utente / kick'})]};
+    assert.throws(()=>m.run(bad,{}),/non confermato/);
+    const saved=m.read();
+    assert.deepEqual(saved.pending.details,{'slot-kick1':{cause:'limit'}});
+    saved.pending.details['slot-kick1'].name=target;
+    const report=monitor(saved).run(bad);
+    assert.match(report,/Kick 1 · Lettore bloccato/);
+    assert.ok(!report.includes(target));
+  }
+  const bad=monitor({version:1,cycle:10,monitor:{issues:{'slot-kick1':{active:true}}},
+    pending:{changes:{'slot-kick1':1},details:{'slot-kick1':{cause:'<b>test</b>',name:'iniettato'}},attempts:1,next:11}});
+  assert.doesNotMatch(bad.run(paused()),/iniettato|<b>|test/);
+});
+
+test('Discover senza alternative si distingue da un errore di accesso anche nel riepilogo',()=>{
+  const m=monitor();
+  const empty=()=>status(stream('Nessuna diretta idonea',{target:null,source:null,error:'dettaglio tecnico'}));
+  assert.equal(m.run(empty()),'');
+  assert.throws(()=>m.run(empty(),{}),/non confermato/);
+  const report=m.run(empty());
+  assert.match(report,/Kick 1 · Nessuna diretta disponibile/);
+  assert.doesNotMatch(report,/dettaglio tecnico/);
 });
 
 test('Il flusso segnala la ripresa tardiva su Twitch senza inoltrare blocchi o chiusure del video Askell',()=>{

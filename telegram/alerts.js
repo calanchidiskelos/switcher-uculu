@@ -1,5 +1,5 @@
 // Corpo del nodo Code di n8n, modalità Run Once for All Items.
-// La memoria contiene solo stati, contatori e istanti di rilevazione.
+// La memoria del monitor contiene solo stati, contatori e istanti di rilevazione.
 const input = $input.first()?.json;
 const now = Date.now();
 const minute = 60000;
@@ -14,6 +14,25 @@ const messages = [];
 const stamp = value => typeof value === 'string' ? Date.parse(value) : NaN;
 const age = value => now - stamp(value);
 const fresh = (value, limit) => age(value) >= -minute && age(value) <= limit;
+
+// Solo lo slug pubblico di una diretta selezionata o di un'esclusione
+// strutturata di Switcher. Mai profili, liste, testo degli errori o registro.
+const profiles = Array.isArray(input?.profiles) ? input.profiles : [];
+const privateNames = new Set([input?.existingProfile,...profiles.map(p =>
+  typeof p?.id === 'string' ? p.id.split('/')[0] : '')]
+  .filter(s => typeof s === 'string').map(s => s.trim().toLowerCase()));
+function channel(platform, value) {
+  const pattern = platform === 'twitch' ? /^[a-z0-9_]{3,25}$/ : /^[a-z0-9_-]{1,25}$/;
+  if (typeof value !== 'string' || !pattern.test(value) || privateNames.has(value) ||
+      /(?:token|secret|password|bearer|apikey|api_key|https?|www)/.test(value) ||
+      /^(?:login|logout|settings|drops|inventory|directory|search|videos|browse|dashboard|downloads|account|auth|api|signup|subscriptions|wallet|privacy|oauth|clips|following|categories|rewards|payments|register)$/.test(value)) return '';
+  return value;
+}
+
+// Il generatore passa un oggetto temporaneo. Solo i dettagli dei messaggi
+// in attesa di conferma possono finire nella coda persistente.
+const delivery = store.delivery;
+if (delivery) delivery.channel = channel;
 
 // Solo un passaggio da problema confermato a stato verificato genera un rientro.
 // Una misura ignota non conferma né l'allarme né la sua risoluzione.
@@ -106,19 +125,6 @@ if (!watching) {
   return finish();
 }
 
-// Solo lo slug pubblico di una diretta selezionata o di un'esclusione
-// strutturata di Switcher. Mai profili, liste, testo degli errori o registro.
-const privateNames = new Set([input.existingProfile,...input.profiles.map(p =>
-  typeof p.id === 'string' ? p.id.split('/')[0] : '')]
-  .filter(s => typeof s === 'string').map(s => s.trim().toLowerCase()));
-function channel(platform, value) {
-  const pattern = platform === 'twitch' ? /^[a-z0-9_]{3,25}$/ : /^[a-z0-9_-]{1,25}$/;
-  if (typeof value !== 'string' || !pattern.test(value) || privateNames.has(value) ||
-      /(?:token|secret|password|bearer|apikey|api_key|https?|www)/.test(value) ||
-      /^(?:login|logout|settings|drops|inventory|directory|search|videos|browse|dashboard|downloads|account|auth|api|signup|subscriptions|wallet|privacy|oauth|clips|following|categories|rewards|payments|register)$/.test(value)) return '';
-  return value;
-}
-
 // L'esclusione può essere già terminata al primo controllo n8n. Raggruppa
 // la catena fino al primo esito, senza attendere più di tre minuti in tutto.
 // In memoria resta solo l'istante dell'ultima esclusione ed il relativo esito.
@@ -132,6 +138,13 @@ function reportSwitch(p, index, label, current, old) {
   const pending = events.filter(e => stamp(e.at) > (prev?.at ?? state.confirmationsSince));
   const latest = pending.at(-1);
   const matches = events.some(e => e.channel === p.target);
+  // Per i cambi Twitch usa i nomi soltanto finché l'evento è visibile
+  // nello stato corrente, senza salvare i canali esclusi nella tabella.
+  if (delivery && !old) {
+    const event = latest ?? events.find(e => stamp(e.at) === prev?.at);
+    if (event) delivery.switches[key] = {at:stamp(event.at), skipped:channel('twitch',event.channel),
+      replacement:event.outcome === 'playing' ? channel('twitch',event.replacement) : ''};
+  }
   if (!latest && (!prev || prev.outcome === 'playing' || now - prev.at > 60 * minute)) return matches;
   const at = latest ? stamp(latest.at) : prev.at;
   const event = latest ?? events.find(e => stamp(e.at) === at);
@@ -152,6 +165,7 @@ function reportSwitch(p, index, label, current, old) {
   } else if (prev.outcome === outcome || outcome === 'searching') return matches;
   if (outcome === 'playing') {
     const next = event?.outcome === 'playing' ? channel('twitch',event.replacement) : current;
+    if (delivery?.switches[key]?.at === at) delivery.switches[key].replacement = next;
     text += (event?.outcome === 'playing' ? 'Riproduzione ripartita automaticamente' : 'Riproduzione ripartita') +
       (next ? ' su ' + next : '') + '.';
   } else if (outcome === 'empty') {
@@ -187,28 +201,35 @@ for (const p of input.profiles.slice(0,12)) {
       'Askell · Collegamento a Twitch ripristinato.', 2, sample);
     if (linked === false) continue;
   }
-  let issue = '', confirmation = 2, seen = sample;
+  let issue = '', cause = '', confirmation = 2, seen = sample;
   if (old) {
+    cause = 'stale';
     issue = 'Il controllo non si aggiorna. Verifica il pannello.';
     seen = now;
   } else if (p.error) {
+    cause = platform === 'kick' && !p.target && s === 'Nessuna diretta idonea' ? 'empty' : 'error';
     issue = 'Controllo non riuscito. Verifica il pannello e l’accesso al servizio.';
   } else if (platform === 'askell') {
     if (s === 'Verifica la richiesta aperta su Askell' || s === 'Torna alla sezione lurk di Askell')
       issue = 'Apri il pannello e verifica la richiesta del sito.';
     else if (p.linked == null || s === 'Collega personalmente Twitch su Askell') continue;
   } else if (s === 'Conferma richiesta nel browser' && !skipping) {
+    cause = 'confirm';
     issue = 'È richiesta una conferma nel browser. Controlla la pagina in Chrome.';
     confirmation = 1;
   } else if (s === 'Player bloccato, limite tentativi') {
+    cause = 'limit';
     issue = 'Lettore bloccato dopo i tentativi di ripristino.';
     confirmation = 1;
   } else if (s === 'Scheda da ripristinare' || s === 'Sessione non collegata') {
+    cause = 'page';
     issue = 'Pagina non disponibile. Controlla il collegamento a Chrome.';
   } else if (p.target && s === 'In pausa') {
+    cause = 'paused';
     issue = 'Il video è ancora in pausa. Controlla la riproduzione.';
     confirmation = 3;
-  } else if (p.target && ['Player in attesa','Caricamento','Verifica riproduzione','Verifica del player in corso','Avvio video'].includes(s)) {
+  } else if (p.target && ['Player in attesa','Caricamento','Verifica riproduzione','Verifica del player in corso','Avvio video','Ripresa Kick richiesta'].includes(s)) {
+    cause = 'stalled';
     issue = 'La riproduzione non riparte. Controlla il lettore.';
     confirmation = 4;
   }
@@ -216,6 +237,10 @@ for (const p of input.profiles.slice(0,12)) {
   const lurking = platform === 'askell' && (s === 'Lurk attivo' || s.startsWith('Lurk attivo · '));
   const healthy = platform === 'askell' ? lurking || ['Askelll offline','In diretta · sola osservazione'].includes(s)
     : s === 'In riproduzione' || (!p.target && s === 'Nessuna diretta idonea');
+  if (delivery && platform !== 'askell') {
+    if (cause) delivery.slots[key] = {cause, name};
+    else if (healthy && name && s === 'In riproduzione') delivery.slots[key] = {resumed:name};
+  }
   const reason = platform === 'askell' && s === 'Askelll offline' ? ' Il canale è offline.' :
     lurking ? ' Lurk attivo.' :
     name && s === 'In riproduzione' ? ' Video in riproduzione su ' + name + '.' : '';

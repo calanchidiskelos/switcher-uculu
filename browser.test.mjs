@@ -34,14 +34,17 @@ function fixture(players,platform='twitch',id='uno') {
   const state={origin:1,start:0,url:'https://'+(platform==='twitch'?'www.twitch.tv':'kick.com')+'/canale'};
   const video={currentTime:100,playbackRate:1,readyState:4,paused:false,seeking:false,
     played:{length:1,start:()=>state.start,end:()=>video.currentTime}};
-  const player={querySelector:s=>s==='video'?video:null};
-  const document={querySelector:s=>s===(platform==='twitch'?'[data-a-target="video-player"]':'#injected-channel-player')?player:null};
+  state.video=video;
+  const player={querySelector:s=>s==='video'?state.video:null,querySelectorAll:()=>state.videos||[state.video]};
+  const document={querySelector:s=>s===(platform==='twitch'?'[data-a-target="video-player"]':'#injected-channel-player')?player:null,
+    querySelectorAll:()=>state.confirm?[{getClientRects:()=>[{}],closest:()=>null}]:[]};
   const page={
     url:()=>state.url,isClosed:()=>!!state.closed,
     async evaluate(fn,params) {
       if(state.error) throw Error('Verifica non disponibile');
+      if(params.retry) state.beforeRetry?.();
       return runInNewContext('('+fn.toString()+')(params)',{
-        params,document,location:new URL(state.url),performance:{timeOrigin:state.origin},
+        params,document,location:new URL(state.url),performance:{timeOrigin:state.origin},crypto:globalThis.crypto,
       });
     },
     async reload() { state.origin++; },
@@ -55,6 +58,118 @@ function clock(t) {
   t.mock.method(Date,'now',()=>now);
   return (seconds=10)=>{now+=seconds*1000;};
 }
+
+function paused(players,platform='kick') {
+  const item=fixture(players,platform);
+  const {video,page,state,inspect}=item;
+  Object.assign(players,{phase:'linked',panelOnly:true,panel:{owned:new Map([[page,'origine']])}});
+  state.plays=0;
+  video.paused=true;
+  video.play=async()=>{state.plays++;};
+  const poll=async (advance,n)=>{
+    let status;
+    for(let i=0;i<n;i++) {advance();status=await inspect();}
+    return status;
+  };
+  return {...item,poll};
+}
+
+test('Kick in Solo pannello riparte dopo 60 secondi e attende due misure reali del video',async t=>{
+  const advance=clock(t), {video,state,slot,inspect,poll}=paused(new Players());
+  video.play=async()=>{state.plays++;video.paused=false;};
+  assert.equal(await inspect(),'In pausa');
+  await poll(advance,5);
+  advance(9);
+  assert.equal(await inspect(),'In pausa');
+  assert.equal(state.plays,0);
+  advance(1);
+  assert.equal(await inspect(),'Ripresa Kick richiesta');
+  assert.equal(state.plays,1);
+  assert.equal(slot.status.playback,undefined);
+  assert.equal(await poll(advance,1),'Verifica riproduzione');
+  video.currentTime+=10;
+  assert.equal(await poll(advance,1),'In riproduzione');
+  assert.equal(slot.status.playback.seconds,10);
+  assert.equal(state.origin,1);
+});
+
+test('Una pausa di Kick persistente usa il budget del watchdog e non ricarica in ciclo',async t=>{
+  const advance=clock(t), {video,state,inspect,poll}=paused(new Players());
+  video.play=async()=>{state.plays++;throw Error('Riproduzione rifiutata');};
+  await inspect();
+  assert.equal(await poll(advance,6),'Ripresa Kick richiesta');
+  assert.equal(await poll(advance,5),'In pausa');
+  assert.equal(await poll(advance,1),'Player ricaricato');
+  assert.equal(state.origin,2);
+  assert.equal(await poll(advance,7),'Ripresa Kick richiesta');
+  assert.equal(await poll(advance,6),'Player bloccato, limite tentativi');
+  assert.equal(await poll(advance,3),'Player bloccato, limite tentativi');
+  assert.equal(state.plays,2);
+  assert.equal(state.origin,2);
+});
+
+test('La pausa resta manuale su Twitch, nelle schede visibili e nelle pagine non gestite',async t=>{
+  const advance=clock(t);
+  for(const [platform,setup] of [
+    ['twitch',()=>{}],['kick',p=>{p.panelOnly=false;}],['kick',p=>p.panel.owned.clear()],
+  ]) {
+    const players=new Players(), {state,inspect,poll}=paused(players,platform);
+    setup(players);
+    await inspect();
+    assert.equal(await poll(advance,8),'In pausa');
+    assert.equal(state.plays,0);
+    assert.equal(state.origin,1);
+  }
+});
+
+test('La pausa richiede lo stesso video fermo, senza errori o intervalli lunghi',async t=>{
+  const advance=clock(t);
+  for(const change of [
+    ({video})=>{video.currentTime++;},
+    ({state})=>{state.origin++;},
+    ({state,video})=>{state.video={...video};},
+    ({video})=>{video.currentSrc='blob:https://kick.com/altro';},
+    ({video})=>{video.seeking=true;},
+    ({state,video})=>{state.videos=[video,{}];},
+    ({state})=>{state.confirm=true;},
+    ({state,slot})=>{state.url='https://kick.com/secondo';slot.status.target='secondo';},
+    async ({state,inspect})=>{state.error=true;await assert.rejects(inspect());state.error=false;},
+    ()=>advance(20)
+  ]) {
+    const item=paused(new Players());
+    await item.inspect();
+    await item.poll(advance,5);
+    await change(item);
+    await item.poll(advance,1);
+    assert.equal(item.state.plays,0);
+  }
+});
+
+test('Prima di ripartire Kick ricontrolla canale, lettore e conferme senza fare clic',async t=>{
+  const advance=clock(t);
+  for(const change of [
+    state=>{state.url='https://kick.com/secondo';},
+    state=>{state.url='https://example.net/canale';},
+    state=>{state.origin++;},
+    state=>{state.video={...state.video};},
+    state=>{state.video.currentTime++;},
+    state=>{state.video.played={length:0};},
+    state=>{state.confirm=true;},
+  ]) {
+    const {state,inspect,poll}=paused(new Players());
+    await inspect();
+    state.beforeRetry=()=>change(state);
+    const result=await poll(advance,6);
+    assert.notEqual(result,'Ripresa Kick richiesta');
+    assert.equal(state.plays,0);
+  }
+  const {state,inspect,poll}=paused(new Players());
+  await inspect();
+  assert.equal(await poll(advance,6),'Ripresa Kick richiesta');
+  state.beforeRetry=()=>{state.confirm=true;};
+  assert.equal(await poll(advance,6),'Conferma richiesta nel browser');
+  assert.equal(state.origin,1);
+});
 
 test('Due video Twitch e un video Kick misurano il proprio avanzamento indipendentemente',async t=>{
   const advance=clock(t), players=new Players();

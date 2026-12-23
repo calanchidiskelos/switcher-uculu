@@ -2,9 +2,9 @@ import {randomUUID} from 'node:crypto';
 
 export const flowName='Switcher · Avvisi Telegram privati';
 
-// Questa funzione viene incorporata nel nodo Code di n8n. Conserva al massimo
-// un contatore per tipo di problema. Non registra testi, nomi né risposte API.
-function prepareDelivery(store, previous, text) {
+// Questa funzione viene incorporata nel nodo Code di n8n. La coda conserva
+// soltanto codici e nomi di canali pubblici validati fino alla conferma.
+function prepareDelivery(store, previous, text, delivery) {
   const {monitor,cycle}=store;
   // Ritira in silenzio anche gli invii video falliti nella versione precedente.
   // Solo una coda ancora utile deve conservare il ritardo del prossimo tentativo.
@@ -45,22 +45,64 @@ function prepareDelivery(store, previous, text) {
     if(text) throw Error('Variazione non registrata.');
     return '';
   }
+  const causes={
+    stale:'Controllo non aggiornato.', error:'Controllo non riuscito.',
+    empty:'Nessuna diretta disponibile nella categoria o nel resto di Kick.',
+    confirm:'Conferma richiesta nel browser.', limit:'Lettore bloccato dopo i tentativi di ripristino.',
+    page:'Scheda non disponibile.', paused:'Video in pausa.', stalled:'La riproduzione non riparte.'
+  };
+  // Ricostruisci i dati anche sui tentativi differiti. Non fidarti di testi
+  // salvati nella tabella e non attribuire un vecchio guasto al nuovo canale.
+  const details={};
+  for(const key of keys) {
+    const slot=/^slot-(twitch|kick)(?:[1-9]|1[0-2])$/.exec(key);
+    if(!slot) continue;
+    const active=monitor.issues[key]?.active;
+    const wasActive=previous.issues[key]?.active;
+    const saved=active && !wasActive ? undefined : pending.details?.[key];
+    const current=delivery.slots[key];
+    const observed=wasActive && current?.cause==='stale' ? undefined : current?.cause;
+    const cause=saved?.cause ?? (active ? observed : undefined);
+    const detail={};
+    if(typeof cause==='string' && Object.hasOwn(causes,cause)) {
+      detail.cause=cause;
+      const name=delivery.channel(slot[1],saved?.cause ? saved.name : current?.name);
+      if(name) detail.name=name;
+    }
+    if(!active) {
+      const resumed=delivery.channel(slot[1],wasActive ? current?.resumed : saved?.resumed);
+      if(resumed) detail.resumed=resumed;
+    }
+    if(Object.keys(detail).length) details[key]=detail;
+  }
+  if(Object.keys(details).length) pending.details=details;
+  else delete pending.details;
   store.pending=pending;
   if(cycle<pending.next) return '';
   if(pending.attempts) {
     const summary=keys.map(key=>{
       const name=label(key);
       if(key.startsWith('switch-')) {
-        const outcome=monitor.switches?.[key]?.outcome;
-        const result=outcome==='playing'?'Riproduzione ripartita.' :
+        const change=monitor.switches?.[key];
+        const event=delivery.switches[key]?.at===change?.at ? delivery.switches[key] : null;
+        const outcome=change?.outcome;
+        const result=outcome==='playing'?'Riproduzione ripartita'+(event?.replacement?' su '+event.replacement:'')+'.' :
           outcome==='empty'?'Nessun’altra diretta idonea.' : 'Ricerca di un’altra diretta in corso.';
-        return name+' · Canale saltato per richiesta di conferma. '+result;
+        return name+(event?.skipped?' · '+event.skipped:'')+' · Canale saltato per richiesta di conferma. '+result;
       }
       if(key==='remaining') {
         if(!Number.isSafeInteger(monitor.remaining) || monitor.remaining<0) throw Error('Conteggio non valido.');
         return name+' · Ultimo conteggio dei mancanti: '+monitor.remaining+'.';
       }
       const active=monitor.issues[key]?.active;
+      const detail=details[key];
+      if(detail) {
+        const origin=name+(detail.name?' · '+detail.name:'');
+        const problem=detail.cause?' · '+causes[detail.cause]:'';
+        if(active) return origin+problem+(changes[key]>1?' Il problema si è ripresentato.':'');
+        const result=problem?' Problema rientrato.':' · Il controllo è tornato regolare.';
+        return origin+problem+result+(detail.resumed?' Riproduzione su '+detail.resumed+'.':'');
+      }
       if(changes[key]===1) return name+(active?' · Problema rilevato.':' · Servizio ripristinato.');
       return name+(active?' · Il problema si è ripresentato.':' · Problema rilevato e già rientrato.');
     });
@@ -90,10 +132,11 @@ export function makeFlow(alerts,chat,cred,flow) {
     "const store=JSON.parse(row.stato);",
     "if(store.version!==1 || !Number.isSafeInteger(store.cycle) || store.cycle<1 || !store.monitor?.issues) throw Error('Memoria avvisi non valida');",
     "const previous=JSON.parse(row.stato).monitor;",
-    "const notify=(()=>{",alerts,"})();",
+    "const delivery={slots:{},switches:{}};",
+    "const notify=((store)=>{",alerts,"})({monitor:store.monitor,delivery});",
     "store.cycle++;",
     prepareDelivery.toString(),
-    "const text=prepareDelivery(store,previous,notify[0]?.json?.text || '');",
+    "const text=prepareDelivery(store,previous,notify[0]?.json?.text || '',delivery);",
     "return [{json:{stato:JSON.stringify(store),text}}];"
   ].join('\n');
   const confirm=[
@@ -130,7 +173,7 @@ export function makeFlow(alerts,chat,cred,flow) {
   add('Stato locale di Switcher','httpRequest',4.2,{method:'GET',url:'http://127.0.0.1:17841/status',options:{timeout:6000,
     redirect:{redirect:{followRedirects:false}},response:{response:{responseFormat:'json'}}}},{onError:'continueRegularOutput',alwaysOutputData:true});
   add('Confronta con il controllo precedente','code',2,code(calc),
-    {notes:'Alla prima lettura prepara la memoria senza inviare messaggi. Salva solo stati, contatori e istanti di rilevazione.'});
+    {notes:'Prima lettura silenziosa. Solo per gli invii in attesa di conferma conserva anche il tipo di problema e i nomi pubblici dei canali interessati.'});
   const columns={mappingMode:'defineBelow',value:{chiave:'monitor',stato:'={{ $json.stato }}'},matchingColumns:[],
       schema:fields.map(id=>({id,displayName:id,required:false,defaultMatch:false,display:true,type:'string',readOnly:false,removed:false})),
       attemptToConvertTypes:false,convertFieldsToString:false};

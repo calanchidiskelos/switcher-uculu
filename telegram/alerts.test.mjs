@@ -87,6 +87,18 @@ test('Conferma browser, pausa persistente, errore riservato e recuperi verificat
   assert.equal(run({},failure),'');
   assert.match(run(),/regolare/);
 });
+test('La richiesta di ripresa di Kick non chiude da sola un avviso di pausa',()=>{
+  const {run,iso}=monitor();
+  const kick=state=>run({profiles:[{platform:'kick',id:'utente / kick',source:'priority',
+    state,target:'canale-tv',checkedAt:iso()}]});
+  assert.equal(kick('In pausa'),'');
+  assert.equal(kick('In pausa'),'');
+  assert.match(kick('In pausa'),/Kick · canale-tv · .*in pausa/);
+  assert.equal(kick('Ripresa Kick richiesta'),'');
+  assert.equal(kick('Verifica riproduzione'),'');
+  assert.match(kick('In riproduzione'),/tornato regolare.*in riproduzione su canale-tv/);
+  assert.equal(kick('In riproduzione'),'');
+});
 test('Askell richiede due controlli distinti e un esito esplicito, null non significa collegato',()=>{
   const {run,iso}=monitor();
   const missing={linked:false,checkedAt:iso()};

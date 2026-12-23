@@ -10,10 +10,12 @@ export function channelAt(platform,raw) {
   } catch {return null;}
 }
 
-export function videoStatus({platform,name,points,randomDiscover=false}) {
+export function videoStatus({platform,name,points,randomDiscover=false,kickPanel=false,retry}) {
   if(location.pathname.toLowerCase().replace(/\/$/,'')!=='/'+name) return {state:'Altro canale'};
   const twitch=platform==='twitch';
   if(twitch && !['https://www.twitch.tv','https://twitch.tv'].includes(location.origin)) return {state:'Altro canale'};
+  if(kickPanel && (platform!=='kick' || !['https://kick.com','https://www.kick.com'].includes(location.origin)))
+    return {state:'Altro canale'};
   const player=document.querySelector(twitch?'[data-a-target="video-player"]':'#injected-channel-player');
   const visible=e=>e && e.getClientRects().length && !e.closest('[inert],[hidden],[aria-hidden=true]') && !e.disabled;
   const info={};
@@ -58,6 +60,25 @@ export function videoStatus({platform,name,points,randomDiscover=false}) {
     }
   }
   const v=player?.querySelector('video');
+  // Solo nella pagina Kick senza scheda, mai nelle schede visibili. Il simbolo
+  // distingue anche un nuovo video allo stesso istante nello stesso documento.
+  if(kickPanel && v?.paused && v.played.length && !v.error && !v.ended && !v.seeking &&
+      Number.isFinite(v.currentTime) && v.currentTime>=0 && player.querySelectorAll('video').length===1) {
+    const prompts='#injected-channel-player button[data-testid="mature"], #onetrust-banner-sdk, dialog[open], [role="dialog"], [aria-modal="true"]';
+    if([...document.querySelectorAll(prompts)].some(visible)) return {state:'Conferma richiesta nel browser'};
+    const key=Symbol.for('switcher.kick.video');
+    if(!v[key] || v[key].src!==v.currentSrc)
+      Object.defineProperty(v,key,{configurable:true,value:{src:v.currentSrc,id:crypto.randomUUID()}});
+    const pause={id:v[key].id,time:v.currentTime,document:performance.timeOrigin};
+    if(!retry) return {state:'In pausa',pause};
+    // Ripeti tutte le verifiche nello stesso passaggio che chiede la ripresa.
+    if(retry.id===pause.id && retry.document===pause.document && retry.time===pause.time) {
+      if(retry.reload) return {reload:true};
+      v.play().catch(()=>{});
+      return {state:'Ripresa Kick richiesta'};
+    }
+  }
+  if(retry) return {state:'Verifica riproduzione'};
   if(!v || v.error || v.ended) return {...info,state:'Player in attesa',check:true};
   if(v.paused && (info.classification || info.unavailable || v.played.length)) return {...info,state:'In pausa'};
   if(v.paused) {
@@ -104,6 +125,11 @@ function progress(health, result, now) {
   return {seconds:Math.floor(current.seconds),checkedAt:new Date(now).toISOString()};
 }
 
+function canRecover(health,now) {
+  health.reloads=(health.reloads||[]).filter(t=>t>now-900000);
+  return health.reloads.length<3;
+}
+
 export function watchdog(health,result,now) {
   if (!result.check || (Number.isFinite(result.time) && result.time!==health.time)) {
     health.since=now;
@@ -111,8 +137,7 @@ export function watchdog(health,result,now) {
     return false;
   }
   health.since??=now;
-  health.reloads=(health.reloads||[]).filter(t=>t>now-900000);
-  if(now-health.since<60000 || health.reloads.length>=3) return false;
+  if(now-health.since<60000 || !canRecover(health,now)) return false;
   health.reloads.push(now);
   health.since=now;
   return true;
@@ -171,27 +196,63 @@ export class Players {
       health={page,target};
       this.health.set(spec.id,health);
     }
+    const kickPanel=()=>spec.platform==='kick' && this.phase==='linked' && this.panelOnly===true &&
+      this.panel?.owned?.has(page)===true;
+    const current=()=>linked() && this.health.get(spec.id)===health && this.pages.get(spec.id)===page &&
+      !page.isClosed() && slot.spec===spec && status.target===target && !status.error &&
+      channelAt(spec.platform,page.url())===target;
     let result;
     try {
       result=await page.evaluate(videoStatus,{platform:spec.platform,name:target,points:spec.points,
-        randomDiscover:spec.platform==='twitch' && status.source==='open'});
+        randomDiscover:spec.platform==='twitch' && status.source==='open',kickPanel:kickPanel()});
     } catch(error) {
       if(this.health.get(spec.id)===health) {
         delete health.sample;
         delete health.blocked;
         delete health.unavailable;
+        delete health.pause;
         delete status.playback;
       }
       throw error;
     }
     if(this.health.get(spec.id)!==health) return 'Verifica riproduzione';
-    if(!linked() || this.pages.get(spec.id)!==page || page.isClosed() || slot.spec!==spec ||
-        status.target!==target || status.error || channelAt(spec.platform,page.url())!==target)
-      return reset('Navigazione in corso o manuale');
+    if(!current()) return reset('Navigazione in corso o manuale');
     const now=Date.now();
     const playback=progress(health,result,now);
     if(playback) status.playback=playback;
     else delete status.playback;
+    const prevPause=health.pause;
+    delete health.pause;
+    if(result.pause && kickPanel() && !slot.scanning) {
+      const {id,time,document}=result.pause;
+      const same=prevPause && prevPause.id===id && prevPause.document===document && prevPause.time===time &&
+        now>=prevPause.last && now-prevPause.last<=25000;
+      const pause=same?prevPause:{id,time,document,since:now};
+      pause.last=now;
+      health.since=now;
+      health.time=undefined;
+      if(now-pause.since<60000) {
+        health.pause=pause;
+        return 'In pausa';
+      }
+      if(!canRecover(health,now)) {
+        health.pause=pause;
+        return 'Player bloccato, limite tentativi';
+      }
+      // Prima play(), poi una ricarica se la stessa pausa dura un altro minuto.
+      // Entrambi usano il limite del recupero ordinario di questa navigazione.
+      const action=await page.evaluate(videoStatus,{platform:'kick',name:target,kickPanel:true,
+        retry:{id,time,document,reload:pause.requested}});
+      if(action.state==='Ripresa Kick richiesta') health.reloads.push(now);
+      if(!current() || !kickPanel() || slot.scanning) return 'Verifica riproduzione';
+      if(action.reload) {
+        health.reloads.push(now);
+        await page.reload({waitUntil:'domcontentloaded',timeout:25000});
+        return 'Player ricaricato';
+      }
+      if(action.state==='Ripresa Kick richiesta') health.pause={...pause,since:now,requested:true};
+      return action.state;
+    }
     if(spec.platform==='twitch') {
       if(result.cookieBanner==='declined') {
         health.declined=result.document;
@@ -235,9 +296,6 @@ export class Players {
     if(result.check && now-health.since>=60000) return 'Player bloccato, limite tentativi';
     if(result.check && now-health.since>20000) return 'Verifica riproduzione';
     if(result.height && !result.classification && !result.unavailable && (!result.cookieBanner||result.cookieBanner==='absent')) {
-      const current=()=>linked() && this.health.get(spec.id)===health && this.pages.get(spec.id)===page &&
-        !page.isClosed() && slot.spec===spec && status.target===target && !status.error &&
-        channelAt(spec.platform,page.url())===target;
       const params={platform:spec.platform,name:target,epoch:result.document,measured:result.height};
       const quality=await checkQuality(page,health,params,current).catch(()=>null);
       if(!current())return 'Verifica riproduzione';
