@@ -1,8 +1,14 @@
-# StreamTurn
+# StreamTurn Italia
+
+**Il progetto continua in [calanchidiskelos/streamturn](https://github.com/calanchidiskelos/streamturn).** Le due edizioni hanno guide e pacchetti separati. Qui trovi la cronologia italiana e le [release precedenti](https://github.com/calanchidiskelos/switcher-uculu/releases).
+
+[**Scarica ZIP**](https://github.com/calanchidiskelos/streamturn/releases/latest/download/streamturn-it-linux-x64.zip) · [SHA-256 ZIP](https://github.com/calanchidiskelos/streamturn/releases/latest/download/streamturn-it-linux-x64.zip.sha256) · [**Scarica TAR.GZ**](https://github.com/calanchidiskelos/streamturn/releases/latest/download/streamturn-it-linux-x64.tar.gz) · [SHA-256 TAR.GZ](https://github.com/calanchidiskelos/streamturn/releases/latest/download/streamturn-it-linux-x64.tar.gz.sha256) · [Note di rilascio](https://github.com/calanchidiskelos/streamturn/releases/latest)
+
+Per una nuova installazione segui la [guida aggiornata di StreamTurn Italia](https://github.com/calanchidiskelos/streamturn/tree/main/italia). La documentazione qui sotto si riferisce alla versione storica.
+
+---
 
 StreamTurn gestisce due dirette Twitch, una diretta Kick e il riquadro di Askell nel profilo Chrome **Ivan**. In modalità **Solo pannello**, le dirette lavorano in background. Il pannello locale resta aperto su [127.0.0.1:17841](http://127.0.0.1:17841/).
-
-[**Scarica per Linux x86-64**](https://github.com/calanchidiskelos/switcher-uculu/releases/latest/download/streamturn-it-linux-x64.tar.gz) · [Checksum SHA-256](https://github.com/calanchidiskelos/switcher-uculu/releases/latest/download/streamturn-it-linux-x64.tar.gz.sha256) · [Note di rilascio](https://github.com/calanchidiskelos/switcher-uculu/releases/latest)
 
 Il repository contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
 
