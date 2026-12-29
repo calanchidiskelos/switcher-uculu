@@ -16,7 +16,7 @@ const age = value => now - stamp(value);
 const fresh = (value, limit) => age(value) >= -minute && age(value) <= limit;
 
 // Solo lo slug pubblico di una diretta selezionata o di un'esclusione
-// strutturata di Switcher. Mai profili, liste, testo degli errori o registro.
+// strutturata di StreamTurn. Mai profili, liste, testo degli errori o registro.
 const profiles = Array.isArray(input?.profiles) ? input.profiles : [];
 const privateNames = new Set([input?.existingProfile,...profiles.map(p =>
   typeof p?.id === 'string' ? p.id.split('/')[0] : '')]
@@ -70,8 +70,8 @@ const valid = input && !input.error && Array.isArray(input.profiles) && input.pr
 const tolerance = valid ? Math.max(3 * minute, input.intervalSeconds * 3000) : 0;
 const unavailable = !valid || !fresh(input.updatedAt, tolerance);
 check('monitor', unavailable,
-  'Switcher · Il monitor non riceve dati aggiornati. Verifica il servizio locale sulla VPS.',
-  'Switcher · Il monitor riceve di nuovo dati aggiornati.', 2);
+  'StreamTurn · Il monitor non riceve dati aggiornati. Verifica il servizio locale sulla VPS.',
+  'StreamTurn · Il monitor riceve di nuovo dati aggiornati.', 2);
 if (unavailable) return finish();
 
 // Stesse soglie del campionamento orario. Non ritrasmettere il testo dei log.
@@ -115,9 +115,9 @@ const connecting = phase === 'connecting';
 const disconnected = phase === 'disconnected' || phase === 'error';
 const watching = !input.standby && phase === 'linked';
 check('browser', disconnected || connecting ? true : watching ? false : null,
-  connecting ? 'Switcher · Collegamento a Chrome in attesa. Verifica la richiesta di autorizzazione.' :
-    'Switcher · Chrome non è collegato. Avvia il collegamento dal pannello.',
-  'Switcher · Collegamento a Chrome ripristinato.', connecting ? 3 : 1);
+  connecting ? 'StreamTurn · Collegamento a Chrome in attesa. Verifica la richiesta di autorizzazione.' :
+    'StreamTurn · Chrome non è collegato. Avvia il collegamento dal pannello.',
+  'StreamTurn · Collegamento a Chrome ripristinato.', connecting ? 3 : 1);
 if (!watching) {
   for (const key of Object.keys(state.issues)) {
     if (key.startsWith('slot-') && !state.issues[key].active) delete state.issues[key];
@@ -161,7 +161,7 @@ function reportSwitch(p, index, label, current, old) {
     if (outcome === 'searching' && age(pending[0].at) < 3 * minute) return matches;
     const names = [...new Set(pending.map(e => channel('twitch',e.channel)).filter(Boolean))];
     const skipped = names.slice(0,5).join(', ') + (names.length > 5 ? ' e altri ' + (names.length - 5) : '');
-    text = 'Twitch richiede una conferma sui contenuti. Switcher ha saltato ' + (skipped || 'la diretta') + ' per un’ora. ';
+    text = 'Twitch richiede una conferma sui contenuti. StreamTurn ha saltato ' + (skipped || 'la diretta') + ' per un’ora. ';
   } else if (prev.outcome === outcome || outcome === 'searching') return matches;
   if (outcome === 'playing') {
     const next = event?.outcome === 'playing' ? channel('twitch',event.replacement) : current;

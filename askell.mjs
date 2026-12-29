@@ -21,7 +21,10 @@ export async function askellLinked(page) {
 }
 export async function requestAskellLink(page) {
   if(await askellLinked(page)!==false) return false;
-  const action=page.locator('#live .profilo').getByText('Collegati con Twitch',{exact:true});
+  // Dopo il recupero del riquadro i locator del Frame possono non avere page().
+  const parent=page.parentFrame?.();
+  const scope=parent ? parent.frameLocator('iframe#askell-frame[name="switcher-askell"]') : page;
+  const action=scope.locator('#live .profilo').getByText('Collegati con Twitch',{exact:true});
   if(await action.count()!==1 || !pages.includes(page.url())) return false;
   await action.click({timeout:5000});
   for(let i=0;i<20;i++) {
@@ -35,14 +38,13 @@ export async function requestAskellLink(page) {
 // soltanto il suo iframe diretto, verificato nel sito e nel lettore Twitch.
 async function findEmbed(page, requireIdle = false) {
   const main = page.mainFrame?.() ?? page;
-  let found = null;
-  for (const frame of page.frames?.() ?? main.childFrames()) {
-    if (frame.parentFrame() !== main || !pages.includes(page.url())) continue;
-    const url = URL.parse(frame.url());
-    if (url?.origin !== 'https://player.twitch.tv' || url.searchParams.getAll('channel').length !== 1 ||
-        url.searchParams.get('channel')?.toLowerCase() !== 'askelll') continue;
-    const handle = await frame.frameElement();
-    try {
+  // Anche il riferimento al player può essere stato liberato da Playwright.
+  // Risolvi i soli figli diretti dal DOM, senza usare l'elenco in cache.
+  const handles = await main.$$('#live .player-video iframe[src]');
+  try {
+    let found = null;
+    for (const handle of handles) {
+      if (!pages.includes(page.url()) || await handle.ownerFrame() !== main) return null;
       const embedded = await handle.evaluate((element, { allowed, requireIdle }) => {
         if (!allowed.includes(location.href) || !element.matches('#live .player-video iframe[src]')) return false;
         if (requireIdle) {
@@ -54,13 +56,17 @@ async function findEmbed(page, requireIdle = false) {
           src.searchParams.get('channel')?.toLowerCase() === 'askelll';
       }, { allowed: pages, requireIdle });
       if (!embedded) continue;
-      if (found) return null;
+      const frame = await handle.contentFrame();
+      if (!frame || frame.isDetached?.() || found) return null;
+      const url = URL.parse(frame.url());
+      if (url?.origin !== 'https://player.twitch.tv' || url.searchParams.getAll('channel').length !== 1 ||
+          url.searchParams.get('channel')?.toLowerCase() !== 'askelll') return null;
       found = frame;
-    } finally {
-      await handle.dispose();
     }
+    return found;
+  } finally {
+    await Promise.allSettled(handles.map(handle => handle.dispose()));
   }
-  return found;
 }
 
 function readEmbed(pauseMain) {
@@ -127,31 +133,45 @@ async function inspectPlayer(page, previous) {
 
 // Tutto il controllo della pagina avviene nello stesso documento. Nessun dato
 // personale o valore dei campi di testo viene restituito al processo Node.
-async function inspect({ allowed, auto, waiting, restartPending }) {
+async function inspect({ allowed, auto, waiting, restartPending, mode }) {
   const here = location.href;
   if (!allowed.includes(here)) return 'away';
-  const badge = () => document.querySelector('#live .monitor-stato')?.getAttribute('data-campo');
-  const before = badge();
   const start = Date.now();
-  const response = await fetch('/api/canale', {
-    credentials: 'omit', cache: 'no-store', redirect: 'error',
-    headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10_000),
-  });
-  if (!response.ok) return 'unknown';
-  const data = await response.json();
-  if (location.href !== here) return 'away';
-  if (typeof data?.inOnda !== 'boolean' || Date.now() - start > 15_000 || before !== badge()) return 'unknown';
-  if (!data.inOnda) return 'offline';
-  if (before && before !== 'diretta.testi.inOnda') return 'unknown';
+  // La lettura e lo spegnimento devono funzionare anche con l'API offline.
+  if (mode !== 'read' && mode !== 'stop') {
+    const badge = () => document.querySelector('#live .monitor-stato')?.getAttribute('data-campo');
+    const before = badge();
+    let data;
+    try {
+      const response = await fetch('/api/canale', {
+        credentials: 'omit', cache: 'no-store', redirect: 'error',
+        headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10_000),
+      });
+      if (!response.ok) return 'api';
+      data = await response.json();
+    } catch { return 'api'; }
+    if (location.href !== here) return 'away';
+    if (typeof data?.inOnda !== 'boolean' || Date.now() - start > 15_000 || before !== badge()) return 'unknown';
+    if (!data.inOnda) return 'offline';
+    if (before && before !== 'diretta.testi.inOnda') return 'unknown';
+  }
 
   const visible = el => el && !el.closest('[hidden],[inert],[aria-hidden="true"]') &&
     el.getClientRects().length > 0 && (!el.checkVisibility || el.checkVisibility({ checkOpacity: true }));
   const text = el => (el.innerText || '').replace(/\s+/g, ' ').trim();
-  const panel = document.querySelector('#live #lurk');
-  if (!visible(panel)) return 'panel';
-  const switches = panel.querySelectorAll('button[role="switch"][aria-labelledby="lurk-titolo"]');
+  const panels = document.querySelectorAll('#live #lurk');
+  const panel = panels[0];
+  if (panels.length !== 1 || !visible(panel)) return 'panel';
+  const selector = 'button[role="switch"][aria-labelledby="lurk-titolo"]';
+  const switches = panel.querySelectorAll(selector);
   const control = switches[0];
   const active = switches.length === 1 && control.getAttribute('aria-checked') === 'true';
+  if (mode === 'read' || mode === 'stop') {
+    if (switches.length !== 1 || !visible(control) ||
+        (!active && control.getAttribute('aria-checked') !== 'false')) return 'panel';
+    if (mode === 'read') return active ? 'active' : 'inactive';
+  }
+  if (mode === 'start' && control && !visible(control)) return 'panel';
   const activeState = () => {
     const health = panel.getAttribute('data-salute');
     if (health === 'resa' || health === 'bloccato') return 'blocked';
@@ -165,10 +185,35 @@ async function inspect({ allowed, auto, waiting, restartPending }) {
   const expired = 'Non hai risposto: lurk spento';
   const prompts = 'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], .lurk-avviso, ' +
     'iframe[src*="captcha" i], iframe[src*="challenges.cloudflare.com" i], [id*="captcha" i], ' +
-    '[class*="captcha" i], input[type="password"]';
+    '[class*="captcha" i], input[type="password"]' +
+    (mode === 'stop' ? ', [id*="consent" i], [class*="consent" i], [id*="cookie-banner" i], [class*="cookie-banner" i]' : '');
   // La finestra di ripristino può essere esterna a #lurk. Non rispondere
   // alle domande di presenza, ai consensi o a una seconda finestra aperta.
   const open = [...document.querySelectorAll(prompts)].filter(visible);
+  const click = (action, outcome, scroll) => {
+    const enabled = () => visible(action) && !action.matches(':disabled,[aria-disabled="true"]') &&
+      (!action.form || action.type === 'button');
+    if (!enabled()) return 'panel';
+    if (scroll) action.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const r = action.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!hit || !action.contains(hit) || !enabled() || location.href !== here || Date.now() - start > 15_000) return 'manual';
+    if (action === control) {
+      const currentPanels = document.querySelectorAll('#live #lurk');
+      const current = panel.querySelectorAll(selector);
+      if (currentPanels.length !== 1 || currentPanels[0] !== panel || current.length !== 1 || current[0] !== control ||
+          control.getAttribute('aria-checked') !== (outcome === 'stop' ? 'true' : 'false') ||
+          [...document.querySelectorAll(prompts)].some(visible)) return 'manual';
+    }
+    action.click();
+    return outcome;
+  };
+  if (mode === 'stop') {
+    if (open.length) return 'manual';
+    if (!active) return 'inactive';
+    if (waiting) return 'wait';
+    return click(control, 'stop', true);
+  }
   let restart = null;
   if (open.length) {
     const notice = open[0];
@@ -202,41 +247,69 @@ async function inspect({ allowed, auto, waiting, restartPending }) {
     if (retries.some(button => button !== restart)) return 'manual';
   } else if (retries.length !== (stopped ? 1 : 0)) return 'manual';
   const action = restart || (stopped ? retries[0] : control);
-  if (!visible(action) || action.matches(':disabled,[aria-disabled="true"]') ||
-      (action.form && action.type !== 'button')) return 'panel';
-  // Non aggirare una finestra di consenso che copre il pulsante.
-  if (!restart) action.scrollIntoView({ block: 'center', behavior: 'instant' });
-  const r = action.getBoundingClientRect();
-  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-  if (!hit || !action.contains(hit) || location.href !== here || Date.now() - start > 15_000) return 'manual';
-  action.click();
-  return stopped ? 'restart' : 'start';
+  return click(action, stopped ? 'restart' : 'start', !restart);
 }
 
-export async function checkAskell(page, auto = false) {
-  if (pending.has(page)) return result(null, 'Controllo già in corso');
-  pending.add(page);
+export async function askellLurkActive(page) {
+  try {
+    if (!page || page.isClosed?.() || page.isDetached?.() || !pages.includes(page.url())) return null;
+    const decision = await page.evaluate(inspect, { allowed: pages, mode: 'read' });
+    if (page.isClosed?.() || page.isDetached?.() || !pages.includes(page.url())) return null;
+    return decision === 'active' ? true : decision === 'inactive' ? false : null;
+  } catch { return null; }
+}
+
+export async function setAskellLurk(page, desired) {
+  if (!page || typeof desired !== 'boolean') return false;
+  try {
+    const decision = await runAskell(page, true, false, desired ? 'start' : 'stop');
+    return desired ? ['active', 'blocked', 'start', 'restart'].includes(decision)
+      : decision === 'inactive' || decision === 'stop';
+  } catch { return false; }
+}
+
+export async function checkAskell(page, auto = false, monitorVideo = false) {
+  return runAskell(page, auto, monitorVideo, 'check');
+}
+
+async function runAskell(page, auto, monitorVideo, mode) {
+  // La stessa sessione può ottenere un nuovo Frame per lo stesso documento.
+  // Conserva l'esclusione e i limiti di clic sul pannello che lo ospita.
+  const session = page.parentFrame?.() ?? page;
+  if (pending.has(session)) return result(null, 'Controllo già in corso');
+  pending.add(session);
   const previous = samples.get(page);
   samples.delete(page);
   const enabled = auto === true;
-  const waiting = Date.now() - (lastAttempt.get(page) ?? -Infinity) < 60_000;
+  const waiting = Date.now() - (lastAttempt.get(session) ?? -Infinity) < 60_000;
   try {
-    if (page.url() === 'about:blank') {
+    if (page.isClosed?.() || page.isDetached?.())
+      return result(null, 'Askell in attesa', 'Pagina Askell chiusa o scollegata.');
+    if (mode === 'check' && session === page && page.url() === 'about:blank') {
       await page.goto(home, { waitUntil: 'domcontentloaded', timeout: 15_000 });
     }
     if (!pages.includes(page.url())) return result(null, 'Torna alla sezione lurk di Askell');
     const decision = await page.evaluate(inspect, {
-      allowed: pages, auto: enabled, waiting, restartPending: awaitingRestart.has(page),
+      allowed: pages, auto: enabled, waiting, restartPending: awaitingRestart.has(session), mode,
     });
+    if (['active', 'blocked', 'offline', 'stop'].includes(decision)) awaitingRestart.delete(session);
+    if (decision === 'restart' || decision === 'start' || decision === 'stop') {
+      lastAttempt.set(session, Date.now());
+      // Anche un avvio manuale richiede conferma prima di un altro tentativo.
+      if (decision === 'restart' || mode === 'start') awaitingRestart.add(session);
+    }
+    if (mode !== 'check') return decision;
     // Una pausa durante il lurk o mentre il sito lo avvia provoca riavvii
     // indesiderati. Mantieni la pausa soltanto se l'attivazione è esclusa.
     if (enabled && (decision === 'link' || decision === 'custom'))
       await findEmbed(page, true).then(frame => frame?.evaluate(readEmbed, true)).catch(() => {});
-    if (decision === 'active' || decision === 'blocked' || decision === 'offline') awaitingRestart.delete(page);
     switch (decision) {
+      case 'api': return result(null, 'Diretta da verificare', 'Risposta del canale Askell non disponibile.');
       case 'offline': return result(false, 'Askelll offline');
       case 'blocked':
       case 'active': {
+        // Il sito conferma il lurk con l'interruttore. Il video è facoltativo.
+        if (monitorVideo !== true) return result(true, 'Lurk attivo');
         // Un iframe che scompare a scansioni alterne non deve azzerare
         // il conteggio dei controlli inconcludenti nel monitor.
         samples.set(page, null);
@@ -252,18 +325,17 @@ export async function checkAskell(page, auto = false) {
       case 'custom': return result(true, 'Controlla i messaggi', 'Frasi predefinite non confermate. Nessun clic.');
       case 'restart':
       case 'start':
-        // Un solo tentativo per episodio. Il controllo successivo deve
-        // osservare il lurk attivo o la fine della diretta prima di riprovare.
-        if (decision === 'restart') awaitingRestart.add(page);
-        lastAttempt.set(page, Date.now());
         return result(true, decision === 'restart' ? 'Riattivazione richiesta' : 'Attivazione richiesta');
       default: return result(null, 'Diretta da verificare', 'Stato di Askell non confermato.');
     }
-  } catch {
+  } catch (error) {
     // Anche se la pagina si chiude subito dopo un clic non ripeterlo subito.
-    if (enabled && !waiting) lastAttempt.set(page, Date.now());
+    if (enabled && !waiting) lastAttempt.set(session, Date.now());
+    // Nessun secondo tentativo nello stesso controllo, neppure dopo il GC.
+    if (session !== page && /object has been collected to prevent unbounded heap growth/i.test(error?.message))
+      return result(null, 'Askell in attesa', 'Riquadro scaduto. Nuova verifica al prossimo controllo.');
     return result(null, 'Controllo non riuscito', 'Pagina o stato di Askell non disponibili.');
   } finally {
-    pending.delete(page);
+    pending.delete(session);
   }
 }

@@ -5,7 +5,7 @@ import {once} from 'node:events';
 import {join} from 'node:path';
 import {homedir} from 'node:os';
 import {createDevice} from './device.mjs';
-import {checkAskell,askellLinked,requestAskellLink} from './askell.mjs';
+import {checkAskell,askellLinked,requestAskellLink,askellLurkActive,setAskellLurk} from './askell.mjs';
 import {editor} from './editor.mjs';
 import {config,makeSlot,batch,selectForSlot} from './core.mjs';
 import {IvanPlayers} from './ivan.mjs';
@@ -100,6 +100,8 @@ function changed(){
   if(fourth) {
     delete fourth.status.linked;
     delete fourth.status.player;
+    delete fourth.status.lurkActive;
+    delete fourth.status.lurkPaused;
   }
   gaming.reset();
   clearInterval(healthTimer);
@@ -126,8 +128,29 @@ async function session(req,res) {
     if(action==='stop'){
       watch=false;generation++;
       await players.close();changed();
+    }else if((action==='lurk-on'||action==='lurk-off') && watch && players.panelOnly && fourth) {
+      const current=generation, desired=action==='lurk-on';
+      const {status}=fourth;
+      if(status.linked!==true || status.target!=='askelll' || status.error || status.lurkActive !== (!desired))
+        return send(409,{error:'Stato del lurk cambiato. Controlla il pannello di Askell.'});
+      const page=await players.pageFor(fourth.spec).catch(()=>null);
+      if(!page || current!==generation || stopping)
+        return send(409,{error:'Riquadro Askell non disponibile.'});
+      // Una pausa esplicita vale per questa sessione anche se il sito
+      // ritarda la conferma o si perde la risposta dopo il clic.
+      if(!desired) status.lurkPaused=true;
+      const ok=await setAskellLurk(page,desired).catch(()=>false);
+      if(current!==generation || stopping) return send(409,{error:'Sessione terminata.'});
+      if(ok) {
+        status.lurkPaused=!desired;
+        status.lurkActive=null;
+        status.state=desired?'Attivazione richiesta':'Disattivazione richiesta';
+        log(fourth,status.state);
+      }
+      recheckSoon();
+      if(!ok) return send(409,{error:'Comando non confermato. Controlla il sito di Askell prima di riprovare.'});
     }else if(action==='link-askell' && watch && players.panelOnly && fourth) {
-      const page=players.pages.get(fourth.spec.id);
+      const page=await players.pageFor(fourth.spec).catch(()=>null);
       const ok=await requestAskellLink(page).catch(()=>false);
       if(!ok) return send(409,{error:'Collegamento Askell non confermato. Controlla se si è aperta la finestra Twitch oppure usa Schede visibili.'});
       fourth.status.linked=true;
@@ -158,14 +181,18 @@ function serve() {
     if(req.url==='/session') return session(req,res);
     if(existing && /^\/slot\/[a-f0-9-]{36}$/.test(req.url)) {
       res.writeHead(200,{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"});
-      return res.end('<title>Switcher</title>Collegamento della scheda in corso…');
+      return res.end('<title>StreamTurn</title>Collegamento della scheda in corso…');
     }
     const json=req.url==='/status';
     if(!json && req.url!=='/'){res.writeHead(404);res.end();return;}
     res.writeHead(200,{'Content-Type':(json?'application/json':'text/html')+'; charset=utf-8',
       'Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
       'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src https://askell.it https://www.askell.it; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"});
-    res.end(json?JSON.stringify(snapshot()):dashboard);
+    if(json) return res.end(JSON.stringify(snapshot()));
+    // Aggiorna il pannello al prossimo caricamento senza interrompere le dirette.
+    let html;
+    try {html=read('index.html');} catch {html=dashboard;}
+    res.end(html);
   }).listen(ephemeral?0:17841,'127.0.0.1');
 }
 async function scan() {
@@ -185,9 +212,13 @@ async function scan() {
     let result={live:null,state:'Solo controllo delle piattaforme',error:null};
     if(watch) {
       const page=await players.pageFor(fourth.spec).catch(()=>null);
-      result=page?await checkAskell(page,ask.auto===true):{live:null,state:'Askell in attesa',error:'Verifica il riquadro di Askell in fondo al pannello.'};
-      const linked=await askellLinked(page);
       if(stopping || generation!==current) return;
+      const auto=ask.auto===true && !fourth.status.lurkPaused && !actionBusy;
+      result=page?await checkAskell(page,auto,ask.monitorVideo===true):{live:null,state:'Askell in attesa',error:'Verifica il riquadro di Askell nel pannello.'};
+      const linked=await askellLinked(page);
+      const active=page && players.panelOnly && result.live===true ? await askellLurkActive(page) : null;
+      if(stopping || generation!==current) return;
+      fourth.status.lurkActive=active;
       fourth.status.linked=linked;
       if(page&&fourth.status.linked===null) {
         void page.waitForTimeout(8000).then(async()=>{
@@ -339,7 +370,7 @@ async function main() {
   await cycle();
 }
 async function fail(e) {
-  console.error(e.code==='EADDRINUSE'?'Porta locale già in uso. Verifica se Switcher è già attivo.':
+  console.error(e.code==='EADDRINUSE'?'Porta locale già in uso. Verifica se StreamTurn è già attivo.':
     e.message.startsWith('Configura')?e.message:'Avvio non riuscito. Controlla Chrome, le dipendenze e il desktop grafico.');
   await shutdown();
   process.exitCode=1;

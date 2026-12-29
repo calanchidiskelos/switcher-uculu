@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="no-referrer">
-<title>Dirette · Switcher</title>
+<title>Dirette · StreamTurn</title>
 <style>
 *{box-sizing:border-box}
 :root{--bg:#0d1014;--card:#161a20;--line:#2c323b;--fg:#f3f5f8;--soft:#aab5c4;--mint:#74e9c3;--warn:#ffd28a;--red:#ffa39c}
@@ -64,6 +64,13 @@ article h2{font-size:1.02rem;letter-spacing:-.015em;font-weight:600;min-width:0}
 .askell{background:#412f12;color:#ffd578}
 article.askell-card:not(.problem){border-color:#5e4928;background:linear-gradient(148deg,#221f19,var(--card) 55%)}
 .askell-card .target a:after,.askell-card .target a:hover,.askell-card .target a:focus-visible{color:#ffd578}
+.askell-actions{margin-top:auto;display:grid;gap:8px}
+.askell-actions .playback{margin-top:0}
+.askell-actions .warn{font-size:.82rem}
+.askell-actions+.time{margin-top:0}
+/* Il lettore conserva il suo viewport anche quando il sito è compresso. */
+#askell-site:not(:target){height:0;overflow:hidden;overflow:clip;pointer-events:none;overflow-anchor:none}
+#askell-site:target{margin-top:24px}
 .label{text-transform:uppercase;letter-spacing:.11em;font-size:.695rem;font-weight:650;color:var(--soft)}
 .target{font-size:1.45rem;font-weight:600;letter-spacing:-.035em;margin:4px 0;line-height:1.3}
 a{color:inherit;text-decoration:underline;text-decoration-color:#596274;text-underline-offset:4px}
@@ -160,7 +167,7 @@ dialog::backdrop{background:#040709cb;backdrop-filter:blur(3px)}
 </head>
 <body>
 <header><div class="wrap bar">
-  <div class="brand"><svg viewBox="0 0 34 34" width="32" height="32" aria-hidden="true"><rect width="34" height="34" rx="9" fill="currentColor"/><path d="M7 15v4m5-9v14m5-18v22m5-16v10m5-7v4" stroke="#0d2722" stroke-width="2.8" stroke-linecap="round"/></svg>Switcher</div>
+  <div class="brand"><svg viewBox="0 0 34 34" width="32" height="32" aria-hidden="true"><rect width="34" height="34" rx="9" fill="currentColor"/><path d="M7 15v4m5-9v14m5-18v22m5-16v10m5-7v4" stroke="#0d2722" stroke-width="2.8" stroke-linecap="round"/></svg>StreamTurn</div>
   <div id="connection" role="status" class="pill">Connessione in corso</div>
 </div></header>
 <main class="wrap">
@@ -172,13 +179,13 @@ dialog::backdrop{background:#040709cb;backdrop-filter:blur(3px)}
   <section id="onboard" hidden>
     <div id="dedicated">
       <h2>Attiva le quattro schede</h2>
-      <p>Apri <strong>Switcher Uculu</strong> dal menu Applicazioni di Ubuntu. Scegli <strong>2</strong> per collegare le app Twitch e Kick, poi <strong>3</strong> per accedere ai siti. Quando hai finito, usa <strong>4</strong> per avviare le schede o <strong>5</strong> per metterle in pausa.</p>
+      <p>Apri <strong>StreamTurn</strong> dal menu Applicazioni di Ubuntu. Scegli <strong>2</strong> per collegare le app Twitch e Kick, poi <strong>1</strong> per aprire il pannello nel profilo Ivan.</p>
     </div>
     <div id="session" hidden>
       <div id="session-copy">
         <div class="row"><h2 id="browser-profile"></h2><span id="browser-state" role="status"></span></div>
-        <p id="apps-missing" class="warn" hidden>Collega prima le app Twitch e Kick. Apri <strong>Switcher Uculu</strong> dal menu Applicazioni di Ubuntu e scegli <strong>2</strong>.</p>
-        <p id="browser-permission">Chrome richiede la tua autorizzazione al controllo del browser. Il permesso può estendersi a tutte le schede. Switcher gestisce solo le pagine che crea.</p>
+        <p id="apps-missing" class="warn" hidden>Collega prima le app Twitch e Kick. Apri <strong>StreamTurn</strong> dal menu Applicazioni di Ubuntu e scegli <strong>2</strong>.</p>
+        <p id="browser-permission">Chrome richiede la tua autorizzazione al controllo del browser. Il permesso può estendersi a tutte le schede. StreamTurn gestisce solo le pagine che crea.</p>
         <p id="panel-help">Le pagine e i controlli Drop lavorano in background nel profilo Ivan. Per accedere ai siti o ripristinare la sessione, premi <strong>Ferma le attività</strong>, scegli <strong>Schede visibili</strong> e ricollega Chrome.</p>
         <p id="visible-help" hidden>In questa modalità puoi accedere ai siti e controllare i lettori nelle schede di Ivan. Per tornare al solo pannello, ferma le attività, cambia modalità e ricollega Chrome.</p>
         <p id="browser-message" class="muted" role="status" hidden></p>
@@ -226,10 +233,10 @@ dialog::backdrop{background:#040709cb;backdrop-filter:blur(3px)}
     <ol id="log"></ol>
   </section>
   <footer>Pannello locale · Aggiornamento ogni 5 secondi · Orari locali</footer>
-  <section id="askell-site" hidden style="margin-top:24px">
-    <div class="row"><h2>Askell · sito del canale</h2><a href="#cards">Torna alle attività</a></div>
+  <section id="askell-site" hidden aria-hidden="true">
+    <div class="row"><h2>Askell · sito del canale</h2><a href="#cards" id="askell-back" tabindex="-1">Chiudi e torna alle attività</a></div>
     <p class="muted" style="margin:8px 0 12px">Usa la sezione Live del sito per collegare Twitch. Durante l’accesso può aprirsi una finestra temporanea.</p>
-    <iframe title="Sito Askell e modalità lurk" id="askell-frame" name="switcher-askell"
+    <iframe title="Sito Askell e modalità lurk" id="askell-frame" name="switcher-askell" tabindex="-1"
       style="display:block;width:100%;height:650px;border:1px solid var(--line);border-radius:16px"
       sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-forms"
       allow="autoplay; fullscreen" referrerpolicy="no-referrer"></iframe>
@@ -318,7 +325,56 @@ function videoDuration(seconds) {
 function playerWarning(p) {
   return p.platform==='askell'&&!p.standby&&['blocked','unknown'].includes(p.player);
 }
-function card(p,stale,demo,gaming,panelOnly) {
+function syncAskellSite(link=byId('askell-toggle')) {
+  const expanded=location.hash==='#askell-site';
+  byId('askell-site').setAttribute('aria-hidden',String(!expanded));
+  for(const id of ['askell-back','askell-frame']) byId(id).tabIndex=expanded?0:-1;
+  if(link) {
+    link.href=expanded?'#cards':'#askell-site';
+    link.setAttribute('aria-expanded',String(expanded));
+    setLabel(link,expanded?'Nascondi sito':'Mostra sito');
+  }
+}
+window.addEventListener('hashchange',()=>syncAskellSite());
+syncAskellSite();
+function askellActions(p,active) {
+  const actions=element('div',null,'askell-actions');
+  const row=element('div',null,'row');
+  if(p.linked===true) row.append(element('span','Twitch collegato','playback'));
+  const link=element('a',null,'playback');
+  link.id='askell-toggle';
+  link.setAttribute('aria-controls','askell-site');
+  syncAskellSite(link);
+  row.append(link);
+  actions.append(row);
+  if(p.lurkPaused===true) actions.append(element('p','Riattivazione automatica in pausa.','playback'));
+  if(p.linked===false) {
+    const button=element('button','Collega Twitch su Askell','manage');
+    button.type='button';
+    button.disabled=Boolean(sendingAction)||sessionOffline;
+    button.addEventListener('click',()=>changeSession('link-askell',button));
+    actions.append(button);
+  } else if(active && p.linked===true && p.target==='askelll' && typeof p.lurkActive==='boolean') {
+    const button=element('button',p.lurkActive?'Disattiva lurk':'Attiva lurk',p.lurkActive?'':'manage');
+    button.type='button';
+    button.id='askell-lurk';
+    button.disabled=Boolean(sendingAction);
+    if(!p.lurkActive) {
+      const note=element('p','Attivando il lurk, Askell può inviare in chat le frasi predefinite del canale.','warn');
+      note.id='askell-chat';
+      button.setAttribute('aria-describedby',note.id);
+      actions.append(note);
+    }
+    if(sendingAction==='lurk-on'||sendingAction==='lurk-off') button.textContent='Richiesta in corso…';
+    button.addEventListener('click',event=>{
+      if(event.detail>1) return;
+      changeSession(p.lurkActive?'lurk-off':'lurk-on',button);
+    });
+    actions.append(button);
+  }
+  return actions;
+}
+function card(p,stale,demo,gaming,panelOnly,linked) {
   const issue=Boolean(p.error)||stale;
   const alertVideo=playerWarning(p);
   const out=element('article',null,issue||alertVideo?'problem':'');
@@ -347,11 +403,6 @@ function card(p,stale,demo,gaming,panelOnly) {
   const tone=issue?'muted':alertVideo?(p.player==='blocked'?'bad':'warn'):
     p.player==='checking'?'muted':p.target?'ok':'muted';
   main.append(title,element('p',p.state,'state '+tone));
-  if(alertVideo&&!issue&&panelOnly) {
-    const link=element('a','Controlla il lettore di Askell','playback');
-    link.href='#askell-site';
-    main.append(link);
-  }
   const skip=Array.isArray(p.confirmations)?p.confirmations.at(-1):null;
   if(platform==='twitch'&&active&&!p.standby&&skip&&/^[a-z0-9_]{3,25}$/.test(skip.channel)) {
     const note=element('p',skip.channel+' saltato per 1 ora. Twitch richiede una conferma.','playback');
@@ -363,10 +414,10 @@ function card(p,stale,demo,gaming,panelOnly) {
   if((platform==='twitch'||platform==='kick')&&active&&p.target&&!p.standby&&p.state==='In riproduzione'&&
      Number.isInteger(quality?.height)&&quality.height>0&&quality.height<=8640) {
     const height=quality.height;
-    const fallback=quality.code==='fallback' && quality.choice===height;
-    const detail=height===360?'':fallback?' · 360p assente':' · obiettivo 360p';
+    const detail=quality.code==='ok' && quality.choice===height?' · qualità minima':
+      Number.isInteger(quality.choice)?' · richiesta '+quality.choice+'p':' · minimo da verificare';
     const line=element('p','Video '+height+'p'+detail,'playback');
-    line.title='Risoluzione effettiva del video. Switcher preferisce 360p, poi la qualità inferiore più vicina. Se sono tutte superiori, sceglie la più bassa.';
+    line.title='Risoluzione effettiva del video. StreamTurn seleziona la risoluzione più bassa offerta dal lettore.';
     main.append(line);
   }
   if(panelOnly&&!askell&&active&&p.target&&!p.standby&&Number.isFinite(video?.seconds)&&video.seconds>=1&&
@@ -392,16 +443,7 @@ function card(p,stale,demo,gaming,panelOnly) {
     section.append(links);
     out.append(section);
   }
-  if(askell && panelOnly && !p.standby && !demo && typeof p.linked==='boolean') {
-    if(p.linked) out.append(element('p','Twitch collegato','playback'));
-    else {
-      const linkButton=element('button','Collega Twitch su Askell','manage');
-      linkButton.type='button';
-      linkButton.disabled=Boolean(sendingAction);
-      linkButton.addEventListener('click',()=>changeSession('link-askell',linkButton));
-      out.append(linkButton);
-    }
-  }
+  if(askell && panelOnly && linked && !p.standby && !demo) out.append(askellActions(p,active));
   if(!askell) {
     const manage=element('button','Gestisci','manage');
     manage.type='button';
@@ -536,12 +578,13 @@ function renderSession(data,offline) {
   stop.disabled=blocked||!linked;
 }
 async function changeSession(action,button) {
-  if(!lastData?.existingProfile||button.disabled||button.hidden||sendingAction||sessionOffline) return;
+  if(!lastData?.existingProfile||!button.isConnected||button.disabled||button.hidden||sendingAction||sessionOffline) return;
+  const lurk=action==='lurk-on'||action==='lurk-off';
   const payload=action==='start'?{action,panelOnly:byId('panel-only').checked}:{action};
   sendingAction=action;
   const error=byId('session-error');
   error.hidden=true;
-  renderSession(lastData,sessionOffline);
+  render(lastData,sessionOffline);
   try {
     const response=await fetch('/session',{
       method:'POST',mode:'same-origin',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(120000),
@@ -549,16 +592,18 @@ async function changeSession(action,button) {
     });
     const result=await response.json().catch(()=>null);
     if(!response.ok||result?.ok!==true) {
-      error.textContent=typeof result?.error==='string'?result.error:'Operazione non confermata. Verifica lo stato di Chrome.';
+      error.textContent=typeof result?.error==='string'?result.error:lurk?
+        'Comando lurk non confermato. Controlla lo stato su Askell.':'Operazione non confermata. Verifica lo stato di Chrome.';
       error.hidden=false;
     }
   } catch {
-    error.textContent='Il servizio non ha confermato la richiesta. Controlla Chrome prima di riprovare.';
+    error.textContent=lurk?'Comando lurk non confermato. Controlla Askell prima di riprovare.':
+      'Il servizio non ha confermato la richiesta. Controlla Chrome prima di riprovare.';
     error.hidden=false;
   } finally {
     await poll();
     sendingAction=null;
-    if(lastData) renderSession(lastData,sessionOffline);
+    if(lastData) render(lastData,sessionOffline);
   }
 }
 byId('start-session').addEventListener('click',event=>changeSession('start',event.currentTarget));
@@ -586,7 +631,8 @@ function render(data,offline) {
   const mode=data.standby?'Pannello attivo · Automazione in pausa':data.mode==='watch'?'Riproduzione automatica':'Solo monitoraggio';
   setLabel(byId('mode'),(demo?'Dati simulati · ':'')+mode+' · Controllo ogni '+interval+' s');
   const gaming=hasGaming(data);
-  const key=JSON.stringify([profiles,flags,demo,gaming,panelOnly,Boolean(sendingAction),new Date().toDateString()]);
+  const linked=data.browserState==='linked'&&data.panelOnly===true;
+  const key=JSON.stringify([profiles,flags,demo,gaming,panelOnly,linked,sendingAction,new Date().toDateString()]);
   if(key!==previousCards) {
     const issues=profiles.filter((p,i)=>p.error||flags[i]||playerWarning(p)).length;
     const selected=profiles.filter((p,i)=>p.target&&p.checkedAt&&!p.error&&!flags[i]&&!playerWarning(p)).length;
@@ -599,9 +645,10 @@ function render(data,offline) {
     const focus=document.activeElement;
     const focusIndex=[...byId('cards').children].indexOf(focus?.closest('article'));
     byId('cards').classList.toggle('four',profiles.length===4);
-    byId('cards').replaceChildren(...profiles.map((p,i)=>card(p,flags[i],demo,gaming,panelOnly)));
+    byId('cards').replaceChildren(...profiles.map((p,i)=>card(p,flags[i],demo,gaming,panelOnly,linked)));
     if(!profiles.length) byId('cards').append(element('p','Nessun profilo configurato.','muted'));
-    if(focus?.matches('.manage')) focusManage(focus.dataset.profile);
+    if(focus?.id==='askell-lurk') byId('askell-lurk')?.focus({preventScroll:true});
+    else if(focus?.matches('.manage')) focusManage(focus.dataset.profile);
     else if(focusIndex>=0) [...(byId('cards').children[focusIndex]?.querySelectorAll('a')||[])].find(a=>a.href===focus.href)?.focus({preventScroll:true});
     previousCards=key;
   }

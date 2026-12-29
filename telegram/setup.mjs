@@ -109,14 +109,14 @@ function active(flow) {
 }
 async function preflight(){
   if(process.platform!=='linux'||userInfo().username!=='uculu'||!existsSync(cli)||!existsSync(join(data,'.n8n','database.sqlite'))) fail('Ambiente di uculu non riconosciuto.');
-  for(const [url,label] of [['http://127.0.0.1:5678/healthz/readiness','n8n'],['http://127.0.0.1:17841/status','Switcher']]){
+  for(const [url,label] of [['http://127.0.0.1:5678/healthz/readiness','n8n'],['http://127.0.0.1:17841/status','StreamTurn']]){
     const ok=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>r.ok).catch(()=>false);
     if(!ok) fail(label+' non disponibile. Configurazione interrotta.');
   }
   const flows=command(['list:workflow'],'verifica flussi');
   if(!flows.includes('UculuSwitcher001')) fail('Monitor originale non trovato.');
-  if(flows.includes(flowName)&&!existsSync(stateFile)) fail('Flusso Telegram già presente. Nessun duplicato creato.');
-  console.log('n8n e Switcher attivi. Il monitor esistente rimane invariato.');
+  if((flows.includes(flowName)||flows.includes('Switcher · Avvisi Telegram privati'))&&!existsSync(stateFile)) fail('Flusso Telegram già presente. Nessun duplicato creato.');
+  console.log('n8n e StreamTurn attivi. Il monitor esistente rimane invariato.');
 }
 async function main() {
   process.umask(0o077);
@@ -149,7 +149,7 @@ async function main() {
     if(!chat) fail('Link non rilevato. Premi Avvia dal link privato e riprova.');
     console.log('Bot e chat privata verificati. Importo la credenziale in n8n…');
     state={flow:id(),cred:id(),chat};
-    importItem('credentials',[{id:state.cred,name:'Telegram · Switcher',type:'telegramApi',data:{accessToken:secret,baseUrl:telegram}}]);
+    importItem('credentials',[{id:state.cred,name:'Telegram · StreamTurn',type:'telegramApi',data:{accessToken:secret,baseUrl:telegram}}]);
     secret='';
     writeFileSync(stateFile,JSON.stringify(state),{mode:0o600,flag:'wx'});
     unlinkSync(join(dir,'pair.txt'));
@@ -163,7 +163,7 @@ async function main() {
       if(process.argv[2]==='upgrade') {
         if(!existing) fail('Flusso da aggiornare non trovato.');
         const listing=command(['list:workflow'],'verifica del flusso');
-        if(!listing.split('\n').some(line=>line.includes(state.flow)&&line.includes(flowName))) fail('Nome del flusso inatteso.');
+        if(!listing.split('\n').some(line=>line.includes(state.flow)&&(line.includes(flowName)||line.includes('Switcher · Avvisi Telegram privati')))) fail('Nome del flusso inatteso.');
       }
       console.log('Importo il flusso con tabella locale e senza invii di prova.');
       importItem('workflow',flow);

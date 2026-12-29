@@ -145,7 +145,7 @@ async function run() {
 
 if (import.meta.main) {
   run().catch(() => {
-    console.error('Manutenzione interrotta. Verifica utente, percorso e permessi dello Switcher.');
+    console.error('Manutenzione interrotta. Verifica utente, percorso e permessi di StreamTurn.');
     process.exitCode = 1;
   });
 }

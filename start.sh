@@ -8,7 +8,7 @@ export PATH="$PWD/runtime/bin:$PATH"
 launcher_error() {
   printf '%s\n' "$1" >&2
   if [[ ! -t 2 ]] && command -v notify-send >/dev/null; then
-    notify-send 'Switcher Uculu' "$1" || true
+    notify-send 'StreamTurn' "$1" || true
   fi
   exit 1
 }
@@ -68,7 +68,7 @@ JS
   test) exec node --test ./*.test.mjs ;;
   demo|once|check) exec node app.mjs "$1" ;;
   menu)
-    echo "Switcher Uculu   |   Chrome Ivan"
+    echo "StreamTurn   |   Chrome Ivan"
     echo "1  Apri il pannello"
     echo "2  Collega le API di Twitch e Kick"
     echo "3  Apri n8n in Ivan"

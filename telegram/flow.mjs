@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 
-export const flowName='Switcher · Avvisi Telegram privati';
+export const flowName='StreamTurn · Avvisi Telegram privati';
 
 // Questa funzione viene incorporata nel nodo Code di n8n. La coda conserva
 // soltanto codici e nomi di canali pubblici validati fino alla conferma.
@@ -16,7 +16,7 @@ function prepareDelivery(store, previous, text, delivery) {
   const pending=store.pending??{changes:{},attempts:0,next:cycle};
   const {changes}=pending;
   const labels={
-    monitor:'Monitor di Switcher', browser:'Chrome', maintenance:'Misure orarie della VPS',
+    monitor:'Monitor di StreamTurn', browser:'Chrome', maintenance:'Misure orarie della VPS',
     cpu:'CPU', ram:'RAM', disk:'Spazio su disco', pressure:'Attese per la memoria',
     inventory:'Inventario Twitch Gaming', 'slot-link':'Collegamento Twitch di Askell',
     remaining:'Stemmi Twitch Gaming'
@@ -106,7 +106,7 @@ function prepareDelivery(store, previous, text, delivery) {
       if(changes[key]===1) return name+(active?' · Problema rilevato.':' · Servizio ripristinato.');
       return name+(active?' · Il problema si è ripresentato.':' · Problema rilevato e già rientrato.');
     });
-    text='Switcher · Riepilogo degli avvisi in attesa\n\n'+summary.join('\n');
+    text='StreamTurn · Riepilogo degli avvisi in attesa\n\n'+summary.join('\n');
   }
   if(!text || text.length>3500) throw Error('Avviso non valido.');
   // Un solo invio per esecuzione. Dopo gli errori attendi 1, 2, 4, 8, poi
@@ -170,7 +170,7 @@ export function makeFlow(alerts,chat,cred,flow) {
   add('Memoria avvisi','dataTable',1.1,{resource:'table',operation:'create',tableName,
     columns:{column:fields.map(name=>({name,type:'string'}))},options:{createIfNotExists:true}});
   add('Ultimo controllo','dataTable',1.1,{...filter,operation:'get',returnAll:false,limit:2,orderBy:false},{alwaysOutputData:true});
-  add('Stato locale di Switcher','httpRequest',4.2,{method:'GET',url:'http://127.0.0.1:17841/status',options:{timeout:6000,
+  add('Stato locale di StreamTurn','httpRequest',4.2,{method:'GET',url:'http://127.0.0.1:17841/status',options:{timeout:6000,
     redirect:{redirect:{followRedirects:false}},response:{response:{responseFormat:'json'}}}},{onError:'continueRegularOutput',alwaysOutputData:true});
   add('Confronta con il controllo precedente','code',2,code(calc),
     {notes:'Prima lettura silenziosa. Solo per gli invii in attesa di conferma conserva anche il tipo di problema e i nomi pubblici dei canali interessati.'});
@@ -182,7 +182,7 @@ export function makeFlow(alerts,chat,cred,flow) {
   add('Solo variazioni','code',2,code(only),{notes:'Segnala problemi, ripristini, esclusioni per conferma, criticità della VPS e variazioni degli stemmi mancanti.'});
   add('Avvisa su Telegram','telegram',1.2,{resource:'message',operation:'sendMessage',chatId:chat,text:'={{ $json.text }}',
     additionalFields:{appendAttribution:false,parse_mode:'HTML',disable_web_page_preview:true}},
-    {credentials:{telegramApi:{id:cred,name:'Telegram · Switcher'}}});
+    {credentials:{telegramApi:{id:cred,name:'Telegram · StreamTurn'}}});
   add('Conferma invio','code',2,code(receipt));
   // Una conferma tardiva non può cancellare lo stato di un ciclo successivo.
   add('Registra consegna','dataTable',1.1,{...filter,operation:'update',columns,options:{dryRun:false},

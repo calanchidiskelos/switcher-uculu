@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
+import {runInNewContext} from 'node:vm';
 import {IvanPlayers,confirmProfile,prefix,stillOwned} from './ivan.mjs';
 import {requestAskellLink} from './askell.mjs';
 const specs=['twitch','twitch','kick','askell'].map((platform,i)=>({platform,id:'uculu-'+i}));
@@ -20,6 +21,60 @@ function fake() {
   const p=new IvanPlayers({check:async()=>{},connect:async()=>b,launch:async urls=>{for(const u of urls){assert.ok(u.startsWith(prefix));added.push(add(u))}}});
   return {p,b,user,added};
 }
+// Esegue le verifiche di Playwright sul solo DOM in memoria.
+function panelHost(ctx) {
+  const main={};
+  const site={
+    dashboard:'http://127.0.0.1:17841/',url:'https://askell.it/#lurk',parent:main,
+    writes:[],handles:0,released:0,ready:0,readyReleased:0,navigations:0,
+  };
+  const section={hidden:true,querySelector:s=>s==='#askell-frame'?element:null};
+  const element={
+    isConnected:true,closest:s=>s==='section#askell-site'?section:null,
+    hasAttribute:key=>key==='src'&&site.src!==undefined,
+    get src(){return site.src;},set src(url){site.writes.push(url);site.src=url;},
+    removeAttribute(key){if(key==='src') delete site.src;},
+  };
+  const navigate=async()=>{site.navigations++;};
+  const frame={
+    parentFrame:()=>site.parent,isDetached:()=>!!site.detached,url:()=>site.url,
+    page:()=>undefined,goto:navigate,reload:navigate,
+    waitForURL:async()=>assert.fail('Il frame recuperato non ha page()'),
+    async waitForFunction(fn,urls,{timeout}) {
+      assert.ok(timeout>0 && timeout<=15000);
+      const check=readyState=>runInNewContext('('+fn+')(urls)',{
+        urls,location:{href:site.url},document:{readyState},
+      });
+      assert.equal(check('loading'),false);
+      if(!check('interactive')) throw Error('Documento non pronto.');
+      await site.onReady?.();
+      site.ready++;
+      return {async dispose(){site.readyReleased++;}};
+    },
+  };
+  site.frame=frame;
+  const base={
+    url:()=>site.dashboard,context:()=>ctx,isClosed:()=>!!site.closed,mainFrame:()=>main,
+    frame:({name})=>name==='switcher-askell'?frame:null,goto:navigate,reload:navigate,
+    locator(selector) {
+      assert.equal(selector,'iframe#askell-frame[name="switcher-askell"]');
+      return {async elementHandle() {
+        site.handles++;
+        return {
+          evaluate:(fn,input)=>runInNewContext('('+fn+')(element,input)',{
+            element,input,location:{href:site.dashboard},
+          }),
+          contentFrame:async()=>site.frame,
+          async dispose(){site.released++;},
+        };
+      }};
+    },
+    evaluate:async(fn,urls)=>runInNewContext('('+fn+')(urls)',{
+      urls,location:{href:site.dashboard},document:{getElementById:id=>id==='askell-site'?section:null},
+    }),
+  };
+  return {base,site,element,section};
+}
 function singlePanel({reject=false,wrong=false,window=false}={}) {
   const {p,b,user,added}=fake();
   const ctx=b.contexts()[0];
@@ -27,13 +82,8 @@ function singlePanel({reject=false,wrong=false,window=false}={}) {
   const ids=new Map();
   const calls=[];
   let detached=false,seq=0;
-  const dashboard='http://127.0.0.1:17841/';
   const original=ctx.pages;
-  const main={};
-  const askFrame={parentFrame:()=>main,waitForURL:async re=>assert.ok(re.test('https://askell.it/#lurk'))};
-  const base={url:()=>dashboard,context:()=>ctx,isClosed:()=>false,mainFrame:()=>main,
-    frame:({name})=>name==='switcher-askell'?askFrame:null,
-    locator:selector=>{assert.match(selector,/askell-frame/);return {evaluate:async()=>{}};},evaluate:async()=>{}};
+  const {base,site,element,section}=panelHost(ctx);
   ctx.pages=()=>[...original(),base,...hidden.values()];
   ctx.newCDPSession=async page=>({
     async send(name) {
@@ -68,7 +118,7 @@ function singlePanel({reject=false,wrong=false,window=false}={}) {
     },
     async detach(){detached=true;for(const id of hidden.keys()) close(id);}
   });
-  return {p,b,user,added,hidden,calls,detached:()=>detached};
+  return {p,b,user,added,hidden,calls,site,element,section,detached:()=>detached};
 }
 test('Solo pannello tiene tre pagine nel contesto corretto, integra Askell e nasconde anche Discover',async()=>{
   const {p,added,hidden,user,calls,detached}=singlePanel();
@@ -94,6 +144,66 @@ test('Solo pannello tiene tre pagine nel contesto corretto, integra Askell e nas
   await p.close();assert.ok(detached());assert.equal(hidden.size,0);
   assert.ok(user.every(t=>!t.isClosed()));assert.equal(added.length,0);
 });
+test('Askell recupera dal DOM il frame liberato da Playwright senza ricaricare il sito né aprire schede',async()=>{
+  const {p,site,section,added,calls}=singlePanel();
+  site.dashboard+='#askell-site';
+  await p.start([specs[3]],true);
+  const prior=await p.pageFor(specs[3]);
+  assert.equal(section.hidden,false);
+  site.frame={...prior};
+  prior.evaluate=prior.waitForFunction=async()=>{throw Error('The object has been collected to prevent unbounded heap growth.');};
+  assert.equal(p.panel.host.frame({name:'switcher-askell'}),prior);
+  assert.equal(prior.isDetached(),false);
+  site.dashboard='http://127.0.0.1:17841/#cards';
+  assert.equal(await p.pageFor(specs[3]),site.frame);
+  assert.equal(p.pages.get(specs[3].id),site.frame);
+  assert.deepEqual(site.writes,['https://askell.it/#lurk']);
+  assert.equal(site.navigations,0);
+  assert.equal(site.released,2);assert.equal(site.readyReleased,2);
+  assert.equal(added.length,0);assert.equal(calls.length,0);
+  await p.close();
+  assert.equal(section.hidden,true);assert.equal(site.src,undefined);
+});
+test('Askell accetta il sito www già caricato solo nel pannello locale previsto',async()=>{
+  const {p,site}=singlePanel();
+  site.dashboard='http://localhost:17841/#cards';
+  site.url=site.src='https://www.askell.it/#lurk';
+  await p.start([specs[3]],true);
+  assert.equal(await p.pageFor(specs[3]),site.frame);
+  for(const url of ['http://localhost:17841/#altro','http://localhost:17841/?x=1#cards','http://example.net:17841/#cards']){
+    site.dashboard=url;
+    await assert.rejects(p.pageFor(specs[3]),/Pannello chiuso/);
+  }
+  assert.equal(site.handles,1);assert.deepEqual(site.writes,[]);
+  await p.close();
+});
+test('Askell scarta riquadri estranei, staccati o cambiati durante il caricamento e rilascia gli handle',async()=>{
+  for(const [change,expected] of [
+    [({element})=>{element.isConnected=false;},/non verificato/],
+    [({site})=>{site.src='https://example.net/#lurk';},/non verificato/],
+    [({site})=>{site.frame=null;},/non disponibile/],
+    [({site})=>{site.parent={};},/non disponibile/],
+    [({site})=>{site.detached=true;},/non disponibile/],
+    [({site})=>{site.url='https://askell.it/?x=1#lurk';},/non pronto/],
+    [({site})=>{site.onReady=()=>{site.url='https://example.net/#lurk';};},/cambiato/],
+    [({site})=>{site.onReady=()=>{site.detached=true;};},/cambiato/],
+    [({site})=>{site.onReady=()=>{site.frame={...site.frame};};},/cambiato/],
+    [({site})=>{site.onReady=()=>{site.closed=true;};},/cambiato/],
+    [({site,p})=>{site.onReady=()=>p.close();},/cambiato/],
+  ]){
+    const fixture=singlePanel();
+    const {p,site,added,calls}=fixture;
+    site.src=site.url;
+    await p.start([specs[3]],true);
+    change(fixture);
+    await assert.rejects(p.pageFor(specs[3]),expected);
+    assert.equal(p.pages.has(specs[3].id),false);
+    assert.equal(site.released,1);assert.equal(site.readyReleased,site.ready);
+    assert.deepEqual(site.writes,[]);assert.equal(site.navigations,0);
+    assert.equal(added.length,0);assert.equal(calls.length,0);
+    await p.close();
+  }
+});
 test('Se Chrome non supporta la modalità o il contesto è diverso non ripiega su schede visibili',async()=>{
   for(const opts of [{reject:true},{wrong:true},{window:true}]) {
     const {p,added,user,hidden,detached}=singlePanel(opts);
@@ -106,7 +216,7 @@ test('Se Chrome non supporta la modalità o il contesto è diverso non ripiega s
 test('Senza il pannello nel profilo la modalità in background non parte',async()=>{
   const {p,added}=fake();
   await assert.rejects(p.start(specs,true));
-  assert.equal(added.length,0);assert.match(p.message,/Switcher/);
+  assert.equal(added.length,0);assert.match(p.message,/StreamTurn/);
 });
 test('Collegamento Askell solo su richiesta con pulsante univoco del sito, senza leggere credenziali',async()=>{
   let clicks=0,buttons=2,linked=false,url='https://example.net/';

@@ -11,7 +11,8 @@ import {twitchRewards} from './twitch-rewards.mjs';
 
 export const prefix='http://127.0.0.1:17841/slot/';
 const profile='Ivan';
-const dashboardUrls=new Set(['http://127.0.0.1:17841/','http://localhost:17841/']);
+const dashboardUrls=new Set(['http://127.0.0.1:17841/','http://localhost:17841/']
+  .flatMap(url=>[url,url+'#cards',url+'#askell-site']));
 const panelError=reason=>Object.assign(Error(reason),{panel:true});
 // Chrome mantiene le pagine senza scheda solo finché esiste la sessione
 // che le crea. Usare esclusivamente il contesto del pannello di Ivan.
@@ -24,7 +25,7 @@ export class PanelPages {
   async initialize() {
     const panels=this.browser.contexts().flatMap(c=>c.pages()).filter(page=>dashboardUrls.has(page.url()));
     if(!panels.length || new Set(panels.map(p=>p.context())).size!==1)
-      throw panelError('Apri Switcher solo in Ivan, poi riprova.');
+      throw panelError('Apri StreamTurn solo in Ivan, poi riprova.');
     this.ctx=panels[0].context();
     this.host=panels[0];
     const cd=await this.ctx.newCDPSession(panels[0]);
@@ -77,7 +78,7 @@ export class PanelPages {
       try {
         const verified=(await info.send('Target.getTargetInfo')).targetInfo;
         if(verified.targetId!==id || verified.browserContextId!==this.contextId || verified.url!==marker)
-          throw panelError('Impossibile identificare la pagina di Switcher.');
+          throw panelError('Impossibile identificare la pagina di StreamTurn.');
       } finally {await info.detach().catch(()=>{});}
       // I contenuti privi di finestra non ereditano sempre dimensioni utili.
       await page.setViewportSize({width:1280,height:800});
@@ -102,19 +103,31 @@ export class PanelPages {
     // Solo il pannello che ha avviato la sessione può ospitare il sito.
     const host=this.host;
     if(!this.root || host.isClosed() || !dashboardUrls.has(host.url())) throw Error('Pannello chiuso.');
-    const site=host.locator('iframe#askell-frame[name="switcher-askell"]');
-    await site.evaluate((frame,urls)=>{
-      if(!urls.includes(location.href)) throw Error('Pannello non verificato.');
-      const section=frame.closest('section#askell-site');
-      if(!section) throw Error('Sezione mancante.');
-      section.hidden=false;
-      if(!frame.hasAttribute('src')) frame.src='https://askell.it/#lurk';
-    },[...dashboardUrls],{timeout:4000});
-    const frame=host.frame({name:'switcher-askell'});
-    if(!frame || frame.parentFrame()!==host.mainFrame()) throw Error('Riquadro non disponibile.');
-    await frame.waitForURL(/^https:\/\/(?:www\.)?askell\.it\/#lurk$/,{waitUntil:'domcontentloaded',timeout:15000});
-    if(!this.root || host.isClosed() || !dashboardUrls.has(host.url())) throw Error('Pannello chiuso.');
-    return frame;
+    // In sessioni lunghe Playwright può aver già liberato il Frame trovato
+    // per nome. Risolvi il documento dall'elemento attuale, senza ricaricarlo.
+    const site=await host.locator('iframe#askell-frame[name="switcher-askell"]').elementHandle({timeout:4000});
+    const allowed=['https://askell.it/#lurk','https://www.askell.it/#lurk'];
+    const root=this.root;
+    try {
+      await site.evaluate((el,{urls,allowed})=>{
+        const section=el.closest('section#askell-site');
+        if(!urls.includes(location.href) || !el.isConnected || !section ||
+            (el.hasAttribute('src') && !allowed.includes(el.src))) throw Error('Riquadro non verificato.');
+        section.hidden=false;
+        if(!el.hasAttribute('src')) el.src=allowed[0];
+      },{urls:[...dashboardUrls],allowed});
+      const frame=await site.contentFrame();
+      if(!frame || frame.isDetached() || frame.parentFrame()!==host.mainFrame())
+        throw Error('Riquadro non disponibile.');
+      // Un Frame ricreato da contentFrame può non avere page() per waitForURL.
+      const ready=await frame.waitForFunction(urls=>urls.includes(location.href) &&
+        document.readyState!=='loading',allowed,{timeout:15000,polling:150});
+      await ready.dispose();
+      if(!root || root!==this.root || host!==this.host || host.isClosed() || !dashboardUrls.has(host.url()) ||
+          frame.isDetached() || !allowed.includes(frame.url()) || await site.contentFrame()!==frame)
+        throw Error('Riquadro cambiato.');
+      return frame;
+    } finally {await site.dispose().catch(()=>{});}
   }
   async close() {
     const root=this.root;
@@ -265,7 +278,9 @@ export class IvanPlayers extends Players {
   async pageFor(spec) {
     if(this.phase!=='linked'||!this.browser?.isConnected()) throw Error('Chrome non collegato.');
     if(this.panelOnly && spec.platform==='askell' && this.specs.has(spec.id)) {
-      const frame=await this.panel.askellFrame();
+      const panel=this.panel;
+      const frame=await panel.askellFrame();
+      if(panel!==this.panel || this.phase!=='linked') throw Error('Sessione di Ivan interrotta.');
       this.pages.set(spec.id,frame);
       return frame;
     }

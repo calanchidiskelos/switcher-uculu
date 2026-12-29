@@ -8,7 +8,7 @@ apps="$HOME/.local/share/applications"
 mkdir -p "$sys" "$apps" "$HOME/.local/share/uculu-switcher"
 cat > "$sys/uculu-switcher.service" <<EOF
 [Unit]
-Description=Switcher Uculu - pannello locale per il profilo Ivan
+Description=StreamTurn Uculu - pannello locale per il profilo Ivan
 PartOf=graphical-session.target
 After=graphical-session-pre.target
 StartLimitIntervalSec=300
@@ -29,7 +29,7 @@ WantedBy=graphical-session.target
 EOF
 cat > "$sys/uculu-manutenzione.service" <<EOF
 [Unit]
-Description=Controllo risorse e pulizia dei temporanei di Switcher
+Description=Controllo risorse e pulizia dei temporanei di StreamTurn
 [Service]
 Type=oneshot
 UMask=0077
@@ -48,7 +48,7 @@ WantedBy=timers.target
 EOF
 cat > "$apps/uculu-switcher.desktop" <<EOF
 [Desktop Entry]
-Name=Switcher Uculu
+Name=StreamTurn
 Comment=Collega le API di Twitch e Kick e gestisci le schede nel profilo Ivan
 Exec=/usr/bin/bash $PWD/start.sh menu
 Terminal=true
@@ -58,7 +58,7 @@ Categories=Network;
 EOF
 cat > "$apps/uculu-pannello.desktop" <<EOF
 [Desktop Entry]
-Name=Switcher Pannello
+Name=StreamTurn Pannello
 Comment=Apri il pannello nel profilo Ivan di Google Chrome
 Exec=/usr/bin/bash $PWD/start.sh dashboard
 Terminal=false
