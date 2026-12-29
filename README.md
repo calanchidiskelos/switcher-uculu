@@ -2,6 +2,8 @@
 
 StreamTurn gestisce due dirette Twitch, una diretta Kick e il riquadro di Askell nel profilo Chrome **Ivan**. In modalità **Solo pannello**, le dirette lavorano in background. Il pannello locale resta aperto su [127.0.0.1:17841](http://127.0.0.1:17841/).
 
+[**Scarica per Linux x86-64**](https://github.com/calanchidiskelos/switcher-uculu/releases/latest/download/streamturn-it-linux-x64.tar.gz) · [Checksum SHA-256](https://github.com/calanchidiskelos/switcher-uculu/releases/latest/download/streamturn-it-linux-x64.tar.gz.sha256) · [Note di rilascio](https://github.com/calanchidiskelos/switcher-uculu/releases/latest)
+
 Il repository contiene i sorgenti, il pannello, i servizi utente di Ubuntu, i test, il monitor n8n e il generatore degli avvisi Telegram. Le credenziali, il profilo di Chrome, i database di n8n e la cronologia della VPS restano fuori dal repository. Dopo un ripristino devi collegare di nuovo gli account e il bot.
 
 ## Selezione delle dirette
